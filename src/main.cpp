@@ -7,6 +7,7 @@
 #include "MacroManager.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -19,9 +20,8 @@ void showAlert(const char* title, const std::string& description) {
     FLAlertLayer::create(title, gd::string(description.c_str()), "OK")->show();
 }
 
-std::string getExtension(const asp::fs::Path& path) {
-    auto extension = path.extension();
-    return extension ? std::string(*extension) : std::string{};
+std::string getExtension(const std::filesystem::path& path) {
+    return path.extension().string();
 }
 
 } // namespace
@@ -33,7 +33,7 @@ std::string getExtension(const asp::fs::Path& path) {
 class $modify(MacroAssistPauseLayer, PauseLayer) {
     struct Fields {
         cocos2d::CCLabelBMFont* statusLabel = nullptr;
-        async::TaskHolder<Result<std::optional<asp::fs::Path>>> pickTask;
+        async::TaskHolder<Result<std::optional<std::filesystem::path>>> pickTask;
     };
 
     void customSetup() {
@@ -102,7 +102,7 @@ class $modify(MacroAssistPauseLayer, PauseLayer) {
                     }
                 }
             }),
-            [this](Result<std::optional<asp::fs::Path>> selected) {
+            [this](Result<std::optional<std::filesystem::path>> selected) {
                 if (selected.isErr()) {
                     showAlert("Macro import failed", selected.unwrapErr());
                     return;
@@ -168,8 +168,11 @@ class $modify(MacroAssistBaseGameLayer, GJBaseGameLayer) {
             return;
         }
 
-        if (PlayLayer::get() == this && !m_isPaused &&
-            manager.onButton(down, button, isPlayer1, m_timePlayed)) {
+        auto* playLayer = PlayLayer::get();
+        if (playLayer &&
+            static_cast<GJBaseGameLayer*>(playLayer) == static_cast<GJBaseGameLayer*>(this) &&
+            !playLayer->m_isPaused &&
+            manager.onButton(down, button, isPlayer1, playLayer->m_timePlayed)) {
             return; // swallow the user's input; manager will inject the macro click
         }
 
@@ -177,10 +180,13 @@ class $modify(MacroAssistBaseGameLayer, GJBaseGameLayer) {
     }
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-        if (PlayLayer::get() == this && !m_isPaused) {
+        auto* playLayer = PlayLayer::get();
+        if (playLayer &&
+            static_cast<GJBaseGameLayer*>(playLayer) == static_cast<GJBaseGameLayer*>(this) &&
+            !playLayer->m_isPaused) {
             // m_timePlayed is the game timer in seconds (the 2.2081 binding's
             // getPlayTimerMilli() returns m_timePlayed * 1000).
-            macroassist::MacroManager::get().tick(this, m_timePlayed);
+            macroassist::MacroManager::get().tick(this, playLayer->m_timePlayed);
         }
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
@@ -192,8 +198,8 @@ class $modify(MacroAssistPlayLayer, PlayLayer) {
         macroassist::MacroManager::get().resetAttempt();
     }
 
-    void onQuit(CCObject* sender) {
+    void onQuit() {
         macroassist::MacroManager::get().unloadMacro();
-        PlayLayer::onQuit(sender);
+        PlayLayer::onQuit();
     }
 };
