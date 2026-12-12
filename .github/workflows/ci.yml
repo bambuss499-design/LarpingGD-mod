@@ -56,35 +56,40 @@ jobs:
           if [ -f build/build.ninja ] || [ -f build/Makefile ]; then
             cmake --build build --verbose --parallel 2 >"$diagnostic" 2>&1 || true
           else
-            {
-              echo "No generated build system found. GEODE_SDK=${GEODE_SDK:-<unset>}"
-              if command -v geode >/dev/null 2>&1; then
-                geode --version || true
-                geode sdk version || true
+            target="${{ matrix.config.target }}"
+            args=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_SCAN_FOR_MODULES=OFF "-DGEODE_CODEGEN_CMAKE_ARGS=-DCMAKE_C_COMPILER=clang;-DCMAKE_CXX_COMPILER=clang++;-G Ninja" -G Ninja -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -DGEODE_DONT_INSTALL_MODS=ON "-DGEODE_TARGET_PLATFORM=$target")
+            if [ "$target" = "MacOS" ]; then
+              args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DGEODE_DISABLE_PRECOMPILED_HEADERS=OFF -DCMAKE_AR=/usr/bin/ar -DCMAKE_RANLIB=/usr/bin/ranlib)
+            elif [ "$target" = "iOS" ]; then
+              args+=(-DCMAKE_SYSTEM_NAME=iOS -DGEODE_DISABLE_PRECOMPILED_HEADERS=OFF)
+            elif [ "$target" = "Android32" ]; then
+              ndk=/usr/local/lib/android/sdk/ndk/29.0.14206865
+              args+=("-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" -DANDROID_STL=c++_shared -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-23)
+            elif [ "$target" = "Android64" ]; then
+              ndk=/usr/local/lib/android/sdk/ndk/29.0.14206865
+              args+=("-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" -DANDROID_STL=c++_shared -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23)
+            fi
+            if command -v sccache >/dev/null 2>&1; then
+              args+=("-DCMAKE_C_COMPILER_LAUNCHER=$(command -v sccache)" "-DCMAKE_CXX_COMPILER_LAUNCHER=$(command -v sccache)")
+            fi
+            if cmake -B build-diagnostic "${args[@]}" >"$diagnostic" 2>&1; then
+              if cmake --build build-diagnostic --verbose --parallel 2 >>"$diagnostic" 2>&1; then
+                echo "Diagnostic configure and build succeeded." >>"$diagnostic"
               else
-                echo "Geode CLI is not on PATH"
+                echo "Diagnostic build failed with exit code $?." >>"$diagnostic"
               fi
-              if [ -n "${GEODE_SDK:-}" ]; then
-                echo "--- SDK VERSION ---"
-                cat "$GEODE_SDK/VERSION" 2>&1 || true
-                echo "--- SDK Git state ---"
-                git -C "$GEODE_SDK" status --short --branch 2>&1 || true
-                echo "--- SDK binary directories ---"
-                find "$GEODE_SDK/bin" -maxdepth 2 -type f -print 2>&1 | head -n 40 || true
-              fi
-              for file in build/CMakeFiles/CMakeError.log build/CMakeFiles/CMakeOutput.log; do
-                if [ -f "$file" ]; then echo "--- $file ---"; tail -n 80 "$file"; fi
-              done
-            } >"$diagnostic" 2>&1
+            else
+              echo "Diagnostic configure failed with exit code $?." >>"$diagnostic"
+            fi
           fi
           python - "$diagnostic" <<'PY'
           import pathlib, sys
           lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
           if not lines:
               lines = ["No diagnostic output was captured."]
-          for line in lines[-100:]:
+          for line in lines[-40:]:
               line = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
-              print(f"::error title=Geode build diagnostic::{line}")
+              print(f"::notice title=Geode build diagnostic::{line}")
           PY
 
   package:
