@@ -342,6 +342,11 @@ bool MacroManager::onButton(
 
     ensureTimeline(now, levelPercent);
 
+    // Input can arrive between a mode transition and the next physics tick.
+    // Drop any macro-held buttons before forwarding the player's first manual
+    // input in that mode, so a synthetic release cannot cancel their new hold.
+    if (m_playbackStarted) synchronizePlaybackHolds(activeLayer);
+
     if (modeMacroOnly(activeLayer, player2)) {
         // A macro-only mode owns the controls: clean up any timing-assist hold,
         // start the pattern if this mode is the first selected segment, and
