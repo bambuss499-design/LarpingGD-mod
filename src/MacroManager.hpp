@@ -10,8 +10,8 @@ class GJBaseGameLayer;
 namespace macroassist {
 
 // Owns the loaded macro and supports timing assist or full-pattern playback.
-// Per-mode exclusions pass player input through untouched and suppress only
-// that mode's macro events, so playback can resume in the next included mode.
+// A selected macro-only mode blocks physical input and receives the recorded
+// events; other modes pass input through and skip macro events.
 class MacroManager {
 public:
     static MacroManager& get();
@@ -66,7 +66,7 @@ private:
     bool enabled() const;
     bool fullPlaybackEnabled() const;
     bool startPositionEnabled() const;
-    bool modeExcluded(GJBaseGameLayer* layer, bool player2) const;
+    bool modeMacroOnly(GJBaseGameLayer* layer, bool player2) const;
     double tolerance() const;
     void ensureTimeline(double now, double levelPercent);
     double macroTimeAt(double now) const;
@@ -109,8 +109,8 @@ private:
     bool m_playbackAttempted = false;
     bool m_playbackComplete = false;
     size_t m_playbackIndex = 0;
-    // Logical macro state advances even while a mode is excluded; injected
-    // state tracks only buttons currently held inside the game.
+    // Logical macro state advances through manual modes too; injected state
+    // tracks only buttons currently held inside the game.
     bool m_playbackDesiredHeld[2][4] = {};
     bool m_playbackHeld[2][4] = {};
 

@@ -33,56 +33,56 @@
 		"pattern-playback": {
 			"type": "bool",
 			"default": false,
-			"name": "Full pattern playback",
-			"description": "After your first gameplay press, replay the remaining macro down/up events automatically. Intended for practice and may play the level without ongoing player input."
+			"name": "Arm playback globally",
+			"description": "Arm the full macro timeline on the first gameplay press. Modes enabled in Exclude Gamemodes replay automatically and ignore physical input; other modes pass through. A selected mode also starts playback when entered."
 		},
 		"exclude-mode-cube": {
 			"type": "bool",
 			"default": false,
-			"name": "Exclude Cube",
-			"description": "Pass player input through unchanged and skip macro assistance while in Cube mode."
+			"name": "Macro-only: Cube",
+			"description": "When enabled, disable physical player input and play the macro while in Cube mode; skip macro events in other modes."
 		},
 		"exclude-mode-ship": {
 			"type": "bool",
 			"default": true,
-			"name": "Exclude Ship",
-			"description": "Pass player input through unchanged and skip macro assistance while in Ship mode."
+			"name": "Macro-only: Ship",
+			"description": "When enabled, disable physical player input and play the macro while in Ship mode; skip macro events in other modes."
 		},
 		"exclude-mode-ball": {
 			"type": "bool",
 			"default": false,
-			"name": "Exclude Ball",
-			"description": "Pass player input through unchanged and skip macro assistance while in Ball mode."
+			"name": "Macro-only: Ball",
+			"description": "When enabled, disable physical player input and play the macro while in Ball mode; skip macro events in other modes."
 		},
 		"exclude-mode-ufo": {
 			"type": "bool",
 			"default": false,
-			"name": "Exclude UFO",
-			"description": "Pass player input through unchanged and skip macro assistance while in UFO mode."
+			"name": "Macro-only: UFO",
+			"description": "When enabled, disable physical player input and play the macro while in UFO mode; skip macro events in other modes."
 		},
 		"exclude-mode-wave": {
 			"type": "bool",
 			"default": true,
-			"name": "Exclude Wave",
-			"description": "Pass player input through unchanged and skip macro assistance while in Wave mode. Enabled by default so rapid Wave taps remain under your control."
+			"name": "Macro-only: Wave",
+			"description": "When enabled, disable physical player input and play the macro while in Wave mode; skip macro events in other modes. Enabled by default for automatic Wave playback."
 		},
 		"exclude-mode-robot": {
 			"type": "bool",
 			"default": false,
-			"name": "Exclude Robot",
-			"description": "Pass player input through unchanged and skip macro assistance while in Robot mode."
+			"name": "Macro-only: Robot",
+			"description": "When enabled, disable physical player input and play the macro while in Robot mode; skip macro events in other modes."
 		},
 		"exclude-mode-spider": {
 			"type": "bool",
 			"default": false,
-			"name": "Exclude Spider",
-			"description": "Pass player input through unchanged and skip macro assistance while in Spider mode."
+			"name": "Macro-only: Spider",
+			"description": "When enabled, disable physical player input and play the macro while in Spider mode; skip macro events in other modes."
 		},
 		"exclude-mode-swing": {
 			"type": "bool",
 			"default": false,
-			"name": "Exclude Swing",
-			"description": "Pass player input through unchanged and skip macro assistance while in Swing mode."
+			"name": "Macro-only: Swing",
+			"description": "When enabled, disable physical player input and play the macro while in Swing mode; skip macro events in other modes."
 		},
 		"start-position-offset": {
 			"type": "bool",

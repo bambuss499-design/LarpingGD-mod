@@ -53,8 +53,8 @@ enum class GameMode : uint8_t {
 struct GameModeOption {
     GameMode mode;
     const char* label;
-    const char* exclusionSetting;
-    bool excludedByDefault;
+    const char* macroOnlySetting;
+    bool macroOnlyByDefault;
 };
 
 inline constexpr std::array<GameModeOption, 8> GAME_MODE_OPTIONS{{

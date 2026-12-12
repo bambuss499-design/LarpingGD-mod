@@ -141,7 +141,7 @@ protected:
         this->setTitle("Exclude Gamemodes");
 
         auto help = CCLabelBMFont::create(
-            "ON = your controls pass through; no macro input\nin this mode. Playback continues in other modes.",
+            "ON = the macro controls this mode; player input is ignored.\nOFF = manual controls; macro events are skipped here.",
             "bigFont.fnt"
         );
         if (help) {
@@ -168,13 +168,13 @@ protected:
             );
             if (!toggle) continue;
             toggle->setTag(static_cast<int>(i));
-            toggle->toggle(Mod::get()->getSettingValue<bool>(option.exclusionSetting));
+            toggle->toggle(Mod::get()->getSettingValue<bool>(option.macroOnlySetting));
             toggle->setScale(.62f);
             m_buttonMenu->addChildAtPosition(toggle, Anchor::Center, ccp(143.f, y));
         }
 
         auto defaults = CCLabelBMFont::create(
-            "Wave and Ship start excluded for direct manual control.",
+            "Wave and Ship start macro-only. Full pattern plays while selected.",
             "chatFont.fnt"
         );
         if (defaults) {
@@ -189,7 +189,7 @@ protected:
         const int index = toggle->getTag();
         if (index < 0 || index >= static_cast<int>(macroassist::GAME_MODE_OPTIONS.size())) return;
         const auto& option = macroassist::GAME_MODE_OPTIONS[static_cast<size_t>(index)];
-        Mod::get()->setSettingValue<bool>(option.exclusionSetting, toggle->isToggled());
+        Mod::get()->setSettingValue<bool>(option.macroOnlySetting, toggle->isToggled());
     }
 
 public:
@@ -369,7 +369,7 @@ protected:
             116.f
         );
         this->addToggleRow(
-            "Full pattern playback",
+            "Arm playback globally",
             Mod::get()->getSettingValue<bool>("pattern-playback"),
             menu_selector(MacroAssistPopup::onTogglePlayback),
             m_playbackToggle,
@@ -384,7 +384,7 @@ protected:
         );
 
         auto help = CCLabelBMFont::create(
-            "Excluded modes are manual; playback continues in the other modes.",
+            "Macro-only modes start full playback automatically; others pass input through.",
             "chatFont.fnt"
         );
         if (help) {
