@@ -58,7 +58,20 @@ jobs:
           else
             {
               echo "No generated build system found. GEODE_SDK=${GEODE_SDK:-<unset>}"
-              if [ -n "${GEODE_SDK:-}" ]; then ls -la "$GEODE_SDK"; fi
+              if command -v geode >/dev/null 2>&1; then
+                geode --version || true
+                geode sdk version || true
+              else
+                echo "Geode CLI is not on PATH"
+              fi
+              if [ -n "${GEODE_SDK:-}" ]; then
+                echo "--- SDK VERSION ---"
+                cat "$GEODE_SDK/VERSION" 2>&1 || true
+                echo "--- SDK Git state ---"
+                git -C "$GEODE_SDK" status --short --branch 2>&1 || true
+                echo "--- SDK binary directories ---"
+                find "$GEODE_SDK/bin" -maxdepth 2 -type f -print 2>&1 | head -n 40 || true
+              fi
               for file in build/CMakeFiles/CMakeError.log build/CMakeFiles/CMakeOutput.log; do
                 if [ -f "$file" ]; then echo "--- $file ---"; tail -n 80 "$file"; fi
               done
