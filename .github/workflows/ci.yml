@@ -87,9 +87,9 @@ jobs:
           lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
           if not lines:
               lines = ["No diagnostic output was captured."]
-          for line in lines[-40:]:
-              line = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
-              print(f"::notice title=Geode build diagnostic::{line}")
+          message = "\n".join(lines[-40:])
+          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+          print(f"::notice title=Geode build diagnostic::{message}")
           PY
 
   package:
