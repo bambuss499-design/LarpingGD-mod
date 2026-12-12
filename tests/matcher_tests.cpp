@@ -26,9 +26,23 @@ int main() {
     MacroMatcher matcher;
     matcher.setMacro(&macro);
 
+    // Start-position alignment uses the actual progress percentage, not a
+    // hard-coded assumption about the first percent of a level.
+    Macro longMacro;
+    longMacro.fps = 1.0;
+    longMacro.events = {
+        MacroEvent{0, true, false, 1},
+        MacroEvent{100, false, false, 1},
+    };
+    CHECK(std::abs(estimateMacroOffsetForPercent(longMacro, 5.0) - 5.0) < 1e-9);
+    CHECK(std::abs(estimateMacroOffsetForPercent(longMacro, 1.0) - 1.0) < 1e-9);
+    CHECK(std::abs(estimateMacroOffsetForPercent(longMacro, 150.0) - 100.0) < 1e-9);
+
     // Early and late user clicks within the tolerance match the closest event.
     CHECK(matcher.findPress(0.50, 1, false, 0.50) == 0);
     CHECK(matcher.findPress(1.25, 1, false, 0.25) == 0);
+    // Events before the detected start position are not eligible matches.
+    CHECK(matcher.findPress(1.00, 1, false, 1.00, 1.10) == -1);
 
     // A click 1.50 seconds late is outside the default one-second window and
     // therefore has no macro match; production code passes the user's click on.

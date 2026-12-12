@@ -5,6 +5,18 @@
 
 namespace macroassist {
 
+double estimateMacroOffsetForPercent(const Macro& macro, double percent) {
+    if (macro.events.empty() || !std::isfinite(percent)) return 0.0;
+
+    double duration = 0.0;
+    for (const auto& event : macro.events) {
+        const double eventTime = macro.timeOf(event);
+        if (std::isfinite(eventTime)) duration = std::max(duration, eventTime);
+    }
+    const double clampedPercent = std::clamp(percent, 0.0, 100.0);
+    return duration * clampedPercent / 100.0;
+}
+
 // ---------- matcher ----------
 
 void MacroMatcher::setMacro(const Macro* macro) {
@@ -23,14 +35,18 @@ void MacroMatcher::onTimeRewind(double now) {
     }
 }
 
-int MacroMatcher::findPress(double userTime, int button, bool player2, double tolerance) const {
+int MacroMatcher::findPress(
+    double userTime, int button, bool player2, double tolerance,
+    double earliestMacroTime
+) const {
     if (!m_macro) return -1;
     int best = -1;
     double bestDiff = tolerance;
     for (size_t i = 0; i < m_macro->events.size(); ++i) {
         const MacroEvent& event = m_macro->events[i];
         double eventTime = m_macro->timeOf(event);
-        if (eventTime > userTime + tolerance) break; // events are sorted by frame
+        if (eventTime > userTime + tolerance) break; // events are sorted by time
+        if (eventTime + 1e-9 < earliestMacroTime) continue;
         if (m_consumed[i] || !event.down) continue;
         if (event.button != button || event.player2 != player2) continue;
         double diff = std::abs(eventTime - userTime);

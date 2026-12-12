@@ -10,13 +10,13 @@
 	"name": "Macro Assist",
 	"version": "v1.0.0",
 	"developer": "bambuss499",
-	"description": "Import supported Geometry Dash macro formats, play the level yourself, and let the mod fix your timing. When your click is within the configured time window of a macro click, your input is blocked and the macro click is substituted. Outside that window, your click passes through. The mod never plays the macro on its own.",
+	"description": "Load supported Geometry Dash macros from a folder or file. Use timing assistance or arm full-pattern playback with one press; the optional experimental start-position setting aligns the macro using the detected level percentage.",
 	"settings": {
 		"enabled": {
 			"type": "bool",
 			"default": true,
 			"name": "Enabled",
-			"description": "Master switch for click matching. When off, all of your clicks go through untouched."
+			"description": "Master switch for timing assistance and pattern playback. When off, player input passes through and active macro holds are released."
 		},
 		"tolerance": {
 			"type": "float",
@@ -24,11 +24,23 @@
 			"min": 0.05,
 			"max": 2.0,
 			"name": "Match tolerance (seconds)",
-			"description": "How close (in seconds) your click must be to a macro click for the mod to block your click and play the macro click instead. Clicks further away than this go through as your own click.",
+			"description": "In timing-assist mode, how close your press must be to a macro press. Full-pattern playback does not require one user press per macro event.",
 			"control": {
 				"arrow-step": 0.05,
 				"slider-step": 0.05
 			}
+		},
+		"pattern-playback": {
+			"type": "bool",
+			"default": false,
+			"name": "Full pattern playback",
+			"description": "After your first gameplay press, replay the remaining macro down/up events automatically. Intended for practice and may play the level without ongoing player input."
+		},
+		"start-position-offset": {
+			"type": "bool",
+			"default": false,
+			"name": "Experimental start-position offset",
+			"description": "Estimate a macro time offset from the detected starting level percentage (for example, 5%). Assumes the imported macro begins at 0%; speed changes and unusual levels may make the estimate inaccurate."
 		}
 	}
 }

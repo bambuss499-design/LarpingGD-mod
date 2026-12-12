@@ -2,7 +2,6 @@
 
 #include "Macro.hpp"
 
-#include <Geode/Geode.hpp>
 #include <string>
 #include <vector>
 
@@ -10,61 +9,74 @@ class GJBaseGameLayer;
 
 namespace macroassist {
 
-// Owns the loaded macro and decides, for every user click, whether the click
-// should be blocked and replaced by the macro click.
-//
-// The mod NEVER plays a macro on its own: macro clicks are only ever played
-// in response to a user click that landed within the tolerance window of a
-// macro click. Clicks outside the window go through untouched.
+// Owns the loaded macro and supports two ways to use it:
+//  - timing assist replaces a player's nearby click with the recorded event;
+//  - full-pattern mode starts on the player's first press, then injects the
+//    recorded down/up stream without requiring one precise user press per event.
 class MacroManager {
 public:
     static MacroManager& get();
 
-    bool loadMacro(const Macro& macro, const std::string& sourceName);
-    void unloadMacro();
+    bool loadMacro(
+        const Macro& macro, const std::string& sourceName,
+        GJBaseGameLayer* activeLayer = nullptr
+    );
+    void unloadMacro(GJBaseGameLayer* activeLayer = nullptr);
     bool hasMacro() const { return m_hasMacro; }
     const Macro& macro() const { return m_macro; }
     const std::string& sourceName() const { return m_sourceName; }
 
-    // Called from the GJBaseGameLayer::handleButton hook for USER input.
-    // Returns true if the user's input must be blocked (swallowed).
-    bool onButton(bool down, int button, bool isPlayer1, double now);
+    // Called from GJBaseGameLayer::handleButton for USER input. Returns true
+    // when the input must be swallowed (a matched substitution or active
+    // full-pattern playback).
+    bool onButton(
+        bool down, int button, bool isPlayer1, double now, double levelPercent,
+        GJBaseGameLayer* activeLayer
+    );
 
-    // Called every physics tick. Plays scheduled macro clicks whose time has
-    // come by routing them back through GJBaseGameLayer::handleButton.
-    void tick(GJBaseGameLayer* layer, double now);
+    // Called every physics tick. Advances timing substitutions or, when
+    // enabled, feeds the complete pattern to the game's ordinary input handler.
+    void tick(GJBaseGameLayer* layer, double now, double levelPercent);
 
     void resetAttempt();
 
-    // Re-entry guard: true while the manager itself is injecting a click, so
-    // the handleButton hook forwards injected clicks instead of re-matching
-    // them against the macro.
+    // Re-entry guard: injected input is forwarded by the hook without being
+    // interpreted as fresh user input.
     bool injecting() const { return m_injecting; }
     void setInjecting(bool injecting) { m_injecting = injecting; }
 
     int matchedCount() const { return m_matched; }
     int blockedCount() const { return m_blocked; }
     int passthroughCount() const { return m_passthrough; }
-    double lastDelta() const { return m_lastDelta; } // user time - macro time, seconds
+    double lastDelta() const { return m_lastDelta; } // macro-time delta, seconds
     bool hasLastDelta() const { return m_hasLastDelta; }
 
 private:
     struct ScheduledEvent {
-        double time = 0;
+        double time = 0; // PlayLayer time, seconds
         bool down = true;
         int button = 1;
         bool player2 = false;
     };
 
     struct Slot {
-        bool macroHeld = false;       // a macro press we injected is currently held
-        bool blockUserRelease = false; // swallow the user's key-up after their matched key-down
+        bool macroHeld = false;
+        bool blockUserRelease = false;
     };
 
     bool enabled() const;
+    bool fullPlaybackEnabled() const;
+    bool startPositionEnabled() const;
     double tolerance() const;
+    void ensureTimeline(double now, double levelPercent);
+    double macroTimeAt(double now) const;
     void schedule(double time, bool down, int button, bool player2);
     void inject(GJBaseGameLayer* layer, bool down, int button, bool player2);
+    void releaseActiveInputs(GJBaseGameLayer* layer);
+    void beginPlayback(GJBaseGameLayer* layer, double macroTime);
+    void seekPlayback(GJBaseGameLayer* layer, double macroTime);
+    void tickPlayback(GJBaseGameLayer* layer, double macroTime);
+    void cancelPlayback(GJBaseGameLayer* layer);
 
     Macro m_macro;
     MacroMatcher m_matcher;
@@ -79,6 +91,25 @@ private:
     int m_passthrough = 0;
     double m_lastDelta = 0;
     bool m_hasLastDelta = false;
+
+    // Map the game's current timer to a macro timestamp. With the optional
+    // start-position setting, the initial percentage is converted to an
+    // estimated macro offset (macro formats do not generally record position).
+    double m_attemptStartTime = 0.0;
+    double m_attemptStartPercent = 0.0;
+    double m_macroOffset = 0.0;
+    bool m_hasAttemptTimeline = false;
+    bool m_offsetSettingApplied = false;
+
+    // Full-pattern playback is armed by the first player press and runs only
+    // once per attempt. Held states are tracked so practice rewinds and toggles
+    // can safely release/reconstruct the active macro buttons.
+    bool m_playbackStarted = false;
+    bool m_playbackAttempted = false;
+    bool m_playbackComplete = false;
+    size_t m_playbackIndex = 0;
+    bool m_playbackHeld[2][4] = {};
+
     double m_lastTickTime = 0.0;
     bool m_hasLastTickTime = false;
 };

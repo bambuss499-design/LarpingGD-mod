@@ -1,11 +1,12 @@
 #include "MacroManager.hpp"
 
+#include <Geode/Geode.hpp>
 #include <Geode/binding/GJBaseGameLayer.hpp>
+#include <Geode/loader/Log.hpp>
+#include <Geode/loader/Mod.hpp>
 
 #include <algorithm>
 #include <cmath>
-
-using namespace geode::prelude;
 
 namespace macroassist {
 
@@ -15,16 +16,64 @@ MacroManager& MacroManager::get() {
 }
 
 bool MacroManager::enabled() const {
-    return Mod::get()->getSettingValue<bool>("enabled");
+    return geode::Mod::get()->getSettingValue<bool>("enabled");
+}
+
+bool MacroManager::fullPlaybackEnabled() const {
+    return geode::Mod::get()->getSettingValue<bool>("pattern-playback");
+}
+
+bool MacroManager::startPositionEnabled() const {
+    return geode::Mod::get()->getSettingValue<bool>("start-position-offset");
 }
 
 double MacroManager::tolerance() const {
-    float value = Mod::get()->getSettingValue<float>("tolerance");
+    float value = geode::Mod::get()->getSettingValue<float>("tolerance");
     return std::clamp(static_cast<double>(value), 0.05, 2.0);
 }
 
-bool MacroManager::loadMacro(const Macro& macro, const std::string& sourceName) {
+void MacroManager::ensureTimeline(double now, double levelPercent) {
+    if (!m_hasAttemptTimeline) {
+        m_attemptStartTime = now;
+        m_attemptStartPercent = std::isfinite(levelPercent)
+            ? std::clamp(levelPercent, 0.0, 100.0)
+            : 0.0;
+        m_hasAttemptTimeline = true;
+        m_offsetSettingApplied = startPositionEnabled();
+        m_macroOffset = m_offsetSettingApplied
+            ? estimateMacroOffsetForPercent(m_macro, m_attemptStartPercent)
+            : 0.0;
+        geode::log::info(
+            "Macro timeline initialized at {:.2f}% (offset {:.3f}s)",
+            m_attemptStartPercent, m_macroOffset
+        );
+        return;
+    }
+
+    // Allow the optional setting to be changed from the pause popup mid-run.
+    // Keep the offset based on the percentage captured at the start/loading
+    // point rather than treating the toggle time as a new level start.
+    const bool shouldApplyOffset = startPositionEnabled();
+    if (shouldApplyOffset != m_offsetSettingApplied) {
+        m_offsetSettingApplied = shouldApplyOffset;
+        m_macroOffset = shouldApplyOffset
+            ? estimateMacroOffsetForPercent(m_macro, m_attemptStartPercent)
+            : 0.0;
+        geode::log::info("Macro start-position offset is now {:.3f}s", m_macroOffset);
+    }
+}
+
+double MacroManager::macroTimeAt(double now) const {
+    if (!m_hasAttemptTimeline) return 0.0;
+    return m_macroOffset + (now - m_attemptStartTime);
+}
+
+bool MacroManager::loadMacro(
+    const Macro& macro, const std::string& sourceName, GJBaseGameLayer* activeLayer
+) {
     if (macro.events.empty()) return false;
+
+    releaseActiveInputs(activeLayer);
     m_macro = macro;
     m_sourceName = sourceName;
     m_hasMacro = true;
@@ -33,19 +82,29 @@ bool MacroManager::loadMacro(const Macro& macro, const std::string& sourceName) 
     for (auto& row : m_slots) {
         for (auto& slot : row) slot = Slot{};
     }
+    m_hasAttemptTimeline = false;
+    m_offsetSettingApplied = false;
+    m_playbackStarted = false;
+    m_playbackAttempted = false;
+    m_playbackComplete = false;
+    m_playbackIndex = 0;
+    for (auto& row : m_playbackHeld) {
+        for (bool& held : row) held = false;
+    }
     m_hasLastTickTime = false;
     m_matched = 0;
     m_blocked = 0;
     m_passthrough = 0;
     m_hasLastDelta = false;
-    log::info(
+    geode::log::info(
         "Loaded macro '{}' ({}): {} events at {} fps",
         sourceName, macro.format, macro.events.size(), macro.fps
     );
     return true;
 }
 
-void MacroManager::unloadMacro() {
+void MacroManager::unloadMacro(GJBaseGameLayer* activeLayer) {
+    releaseActiveInputs(activeLayer);
     m_hasMacro = false;
     m_macro = Macro{};
     m_sourceName.clear();
@@ -54,8 +113,17 @@ void MacroManager::unloadMacro() {
     for (auto& row : m_slots) {
         for (auto& slot : row) slot = Slot{};
     }
+    m_hasAttemptTimeline = false;
+    m_offsetSettingApplied = false;
+    m_playbackStarted = false;
+    m_playbackAttempted = false;
+    m_playbackComplete = false;
+    m_playbackIndex = 0;
+    for (auto& row : m_playbackHeld) {
+        for (bool& held : row) held = false;
+    }
     m_hasLastTickTime = false;
-    log::info("Unloaded macro");
+    geode::log::info("Unloaded macro");
 }
 
 void MacroManager::schedule(double time, bool down, int button, bool player2) {
@@ -72,14 +140,134 @@ void MacroManager::schedule(double time, bool down, int button, bool player2) {
 }
 
 void MacroManager::inject(GJBaseGameLayer* layer, bool down, int button, bool player2) {
+    if (!layer) return;
     m_injecting = true;
     layer->handleButton(down, button, !player2);
     m_injecting = false;
 }
 
-bool MacroManager::onButton(bool down, int button, bool isPlayer1, double now) {
-    // The GD 2.2081 input IDs accepted by queueButton are 1 through 3. The
-    // larger slot array is defensive; unknown buttons are always passed on.
+void MacroManager::releaseActiveInputs(GJBaseGameLayer* layer) {
+    if (layer) {
+        for (int player = 0; player < 2; ++player) {
+            for (int button = 1; button <= 3; ++button) {
+                if (m_playbackHeld[player][button]) {
+                    inject(layer, false, button, player != 0);
+                }
+                if (m_slots[player][button].macroHeld) {
+                    inject(layer, false, button, player != 0);
+                }
+            }
+        }
+    }
+    for (auto& row : m_playbackHeld) {
+        for (bool& held : row) held = false;
+    }
+    for (auto& row : m_slots) {
+        for (auto& slot : row) slot = Slot{};
+    }
+}
+
+void MacroManager::seekPlayback(GJBaseGameLayer* layer, double macroTime) {
+    if (!layer || !m_hasMacro) return;
+
+    // Release the previous playback state first; practice checkpoints can
+    // rewind while a wave/ship input is being held.
+    for (int player = 0; player < 2; ++player) {
+        for (int button = 1; button <= 3; ++button) {
+            if (m_playbackHeld[player][button]) {
+                inject(layer, false, button, player != 0);
+                m_playbackHeld[player][button] = false;
+            }
+        }
+    }
+
+    m_playbackIndex = 0;
+    while (m_playbackIndex < m_macro.events.size() &&
+           m_macro.timeOf(m_macro.events[m_playbackIndex]) < macroTime - 1e-9) {
+        const auto& event = m_macro.events[m_playbackIndex];
+        if (event.button >= 1 && event.button <= 3) {
+            m_playbackHeld[event.player2 ? 1 : 0][event.button] = event.down;
+        }
+        ++m_playbackIndex;
+    }
+
+    // Reconstruct the state at the seek point (notably a press that began
+    // just before a selected start position and is still held there).
+    for (int player = 0; player < 2; ++player) {
+        for (int button = 1; button <= 3; ++button) {
+            if (m_playbackHeld[player][button]) {
+                inject(layer, true, button, player != 0);
+            }
+        }
+    }
+}
+
+void MacroManager::beginPlayback(GJBaseGameLayer* layer, double macroTime) {
+    if (!layer || !m_hasMacro) return;
+
+    // Switching from timing substitution to whole-pattern playback should not
+    // leave an old substituted hold or scheduled release behind.
+    releaseActiveInputs(layer);
+    m_pending.clear();
+    m_matcher.resetAttempt();
+    m_playbackStarted = true;
+    m_playbackAttempted = true;
+    m_playbackComplete = false;
+    seekPlayback(layer, macroTime);
+    geode::log::info("Started full-pattern playback at macro time {:.3f}s", macroTime);
+}
+
+void MacroManager::tickPlayback(GJBaseGameLayer* layer, double macroTime) {
+    if (!layer || !m_playbackStarted) return;
+
+    while (m_playbackIndex < m_macro.events.size() &&
+           m_macro.timeOf(m_macro.events[m_playbackIndex]) <= macroTime + 1e-9) {
+        const auto& event = m_macro.events[m_playbackIndex++];
+        if (event.button < 1 || event.button > 3) continue;
+
+        inject(layer, event.down, event.button, event.player2);
+        m_playbackHeld[event.player2 ? 1 : 0][event.button] = event.down;
+    }
+
+    if (m_playbackIndex >= m_macro.events.size()) {
+        // Malformed or truncated files can end on a held press. Never leave a
+        // button stuck after the macro stream is exhausted.
+        for (int player = 0; player < 2; ++player) {
+            for (int button = 1; button <= 3; ++button) {
+                if (m_playbackHeld[player][button]) {
+                    inject(layer, false, button, player != 0);
+                    m_playbackHeld[player][button] = false;
+                }
+            }
+        }
+        m_playbackStarted = false;
+        m_playbackComplete = true;
+        geode::log::info("Full-pattern playback reached the end of the macro");
+    }
+}
+
+void MacroManager::cancelPlayback(GJBaseGameLayer* layer) {
+    if (m_playbackStarted) {
+        for (int player = 0; player < 2; ++player) {
+            for (int button = 1; button <= 3; ++button) {
+                if (m_playbackHeld[player][button]) {
+                    inject(layer, false, button, player != 0);
+                    m_playbackHeld[player][button] = false;
+                }
+            }
+        }
+        m_playbackStarted = false;
+        m_playbackComplete = true;
+        geode::log::info("Stopped full-pattern playback");
+    }
+}
+
+bool MacroManager::onButton(
+    bool down, int button, bool isPlayer1, double now, double levelPercent,
+    GJBaseGameLayer* activeLayer
+) {
+    // GD 2.2081 accepts button IDs 1 through 3. Unknown buttons always pass
+    // through, including in full-pattern mode.
     if (button < 1 || button > 3) return false;
 
     const bool player2 = !isPlayer1;
@@ -89,34 +277,39 @@ bool MacroManager::onButton(bool down, int button, bool isPlayer1, double now) {
         slot.blockUserRelease = false;
         return true;
     }
-    if (down && (slot.blockUserRelease || slot.macroHeld)) {
-        // Swallow repeats while either the user's matched hold or injected
-        // macro hold is still active.
+    if (down && (slot.blockUserRelease || slot.macroHeld)) return true;
+
+    if (!enabled() || !m_hasMacro) return false;
+    ensureTimeline(now, levelPercent);
+
+    if (fullPlaybackEnabled()) {
+        if (m_playbackStarted) return true;
+        if (m_playbackAttempted) return false;
+        if (!down) return false;
+
+        beginPlayback(activeLayer, macroTimeAt(now));
+        if (!m_playbackStarted) return false;
+        slot.blockUserRelease = true;
         return true;
     }
 
-    // Once a matched press is underway, its scheduled macro release must be
-    // allowed to finish even if the user toggles the mod off mid-hold.
-    if (!enabled() || !m_hasMacro) return false;
     if (!down) return false;
 
-    const int pressIndex = m_matcher.findPress(now, button, player2, tolerance());
+    const double macroNow = macroTimeAt(now);
+    const int pressIndex = m_matcher.findPress(
+        macroNow, button, player2, tolerance(), m_macroOffset
+    );
     if (pressIndex < 0) {
-        // Too far from every macro click: the user's own click goes through
-        // untouched. In particular, a click 1.50 seconds late is not matched
-        // at the default 1.00 second tolerance.
         ++m_passthrough;
         return false;
     }
 
-    // The user's click is close to a macro click: block the user's input and
-    // play the macro click instead. Early user clicks wait for the macro time;
-    // late-but-in-window clicks are played immediately, never retroactively.
     m_matcher.consume(pressIndex);
     const MacroEvent& press = m_macro.events[pressIndex];
     const double macroPressTime = m_macro.timeOf(press);
-    const double playbackPressTime = std::max(macroPressTime, now);
-    m_lastDelta = now - macroPressTime;
+    const double pressGameTime = m_attemptStartTime + (macroPressTime - m_macroOffset);
+    const double playbackPressTime = std::max(pressGameTime, now);
+    m_lastDelta = macroNow - macroPressTime;
     m_hasLastDelta = true;
     ++m_matched;
     ++m_blocked;
@@ -128,37 +321,51 @@ bool MacroManager::onButton(bool down, int button, bool isPlayer1, double now) {
     const int releaseIndex = m_matcher.findReleaseAfter(pressIndex);
     const double macroReleaseTime = (releaseIndex >= 0)
         ? m_macro.timeOf(m_macro.events[releaseIndex])
-        : macroPressTime + 1.0; // fallback if the macro has no release event
+        : macroPressTime + 1.0;
     const double recordedHold = std::max(0.0, macroReleaseTime - macroPressTime);
     const double minimumHold = 1.0 / m_macro.fps;
+    const double releaseGameTime = m_attemptStartTime + (macroReleaseTime - m_macroOffset);
     const double playbackReleaseTime = std::max(
-        macroReleaseTime,
+        releaseGameTime,
         playbackPressTime + std::max(recordedHold, minimumHold)
     );
     schedule(playbackReleaseTime, false, button, player2);
     return true;
 }
 
-void MacroManager::tick(GJBaseGameLayer* layer, double now) {
+void MacroManager::tick(GJBaseGameLayer* layer, double now, double levelPercent) {
     if (!m_hasMacro) return;
+    ensureTimeline(now, levelPercent);
 
-    // Practice checkpoints can rewind level time without creating a new
-    // attempt. Make future macro presses available again and discard their
-    // stale scheduled injections.
+    // Practice checkpoints can rewind m_timePlayed without starting a new
+    // attempt. Restore future timing matches and the full-playback held state.
     if (m_hasLastTickTime && now + 0.0001 < m_lastTickTime) {
-        m_matcher.onTimeRewind(now);
+        const double macroNow = macroTimeAt(now);
+        m_matcher.onTimeRewind(macroNow);
         m_pending.erase(
             std::remove_if(m_pending.begin(), m_pending.end(), [now](const ScheduledEvent& event) {
                 return event.time > now;
             }),
             m_pending.end()
         );
-        for (auto& row : m_slots) {
-            for (auto& slot : row) slot = Slot{};
+        for (int player = 0; player < 2; ++player) {
+            for (int button = 1; button <= 3; ++button) {
+                if (m_slots[player][button].macroHeld) {
+                    inject(layer, false, button, player != 0);
+                }
+                m_slots[player][button] = Slot{};
+            }
         }
+        if (m_playbackStarted) seekPlayback(layer, macroNow);
     }
     m_lastTickTime = now;
     m_hasLastTickTime = true;
+
+    if (m_playbackStarted && (!enabled() || !fullPlaybackEnabled())) {
+        cancelPlayback(layer);
+    } else if (m_playbackStarted) {
+        tickPlayback(layer, macroTimeAt(now));
+    }
 
     size_t due = 0;
     while (due < m_pending.size() && m_pending[due].time <= now) {
@@ -180,6 +387,15 @@ void MacroManager::resetAttempt() {
     for (auto& row : m_slots) {
         for (auto& slot : row) slot = Slot{};
     }
+    for (auto& row : m_playbackHeld) {
+        for (bool& held : row) held = false;
+    }
+    m_hasAttemptTimeline = false;
+    m_offsetSettingApplied = false;
+    m_playbackStarted = false;
+    m_playbackAttempted = false;
+    m_playbackComplete = false;
+    m_playbackIndex = 0;
     m_matched = 0;
     m_blocked = 0;
     m_passthrough = 0;

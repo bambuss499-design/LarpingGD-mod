@@ -1,15 +1,23 @@
 # Macro Assist (Geometry Dash 2.2081)
 
-A Geode mod for Geometry Dash 2.2081 that helps the player keep a human-played run close to an imported macro. It does **not** auto-play a macro.
+A Geode mod for Geometry Dash 2.2081 that loads common replay formats and assists with their recorded input pattern across game modes.
 
-## How matching works
+## In-game controls
 
-1. Pause a level and choose **Import Macro** in the pause menu.
-2. Resume and play the level yourself.
-3. When your press is within the configured **Match tolerance** of an unconsumed macro press for the same player and button, Macro Assist swallows your press and substitutes that macro press. If you clicked early, the substituted press waits until the macro's timestamp. If you clicked late but are still inside the window, the press is sent immediately and uses the macro's recorded hold duration.
-4. If your click is outside the window, it passes through unchanged. The default window is 1.00 second, so a click 1.50 seconds late is not substituted.
+Open the level pause menu and press **Macro Assist** to open its popup.
 
-Macro presses are never injected until you make a matching user press. Releases for a substituted press are also taken from the macro so the game does not receive the original user hold.
+- **Macro Assist** is the master on/off switch.
+- **Timing assist** (Full pattern playback off) keeps the player in control. A press within the configured tolerance of an unconsumed macro press is replaced by the recorded press and hold duration; unmatched inputs pass through unchanged.
+- **Full pattern playback** starts when you make your first gameplay press, then feeds the macro's complete press/release stream to the game. This includes rapid tap/hold patterns used by wave and other modes, so you do not need to time every event yourself. Playback runs once per attempt; after the macro ends, normal input is passed through again. This is intended for practice and can play a run with little or no ongoing input.
+- Macro button and player channels are preserved, including dual-player events and button IDs supported by the imported format.
+
+## Macros folder
+
+The popup creates a `macros` folder inside this mod's Geode save directory. Use **Open Folder** to find it, copy supported files into it, and press **Scan Folder**. The popup can auto-load a file whose level ID/name matches the current level (or the only file in the folder); **Previous** and **Next / Load** cycle the rest of the scanned library without reopening a file picker. **Import File** remains available for a one-off file.
+
+## Experimental start-position support
+
+The optional **Experimental start-position offset** toggle reads the actual level percentage when the macro timeline is initialized. Because most supported macro files contain input timestamps but no player-position samples, the mod estimates the offset as that percentage of the macro's event duration. For example, a detected 5% start advances to the macro's estimated 5% timestamp instead of treating it as a 1% start. This is approximate: speed changes, platformer levels, partial replays, and unusual level layouts can make a percentage-to-time estimate inaccurate. It is off by default.
 
 ## Import formats
 
@@ -30,8 +38,10 @@ There are many incompatible and sometimes undocumented macro formats, so “all 
 
 ## Settings
 
-- **Enabled**: master switch. When off, user inputs pass through.
-- **Match tolerance (seconds)**: symmetric early/late timing window, 0.05–2.00 seconds; default 1.00 second.
+- **Enabled**: master switch. When off, user inputs pass through and active pattern playback is stopped safely.
+- **Match tolerance (seconds)**: symmetric early/late timing window in timing-assist mode, 0.05–2.00 seconds; default 1.00 second.
+- **Full pattern playback**: optional one-press playback mode; off by default.
+- **Experimental start-position offset**: opt-in percentage-based timeline estimate; off by default.
 
 ## Build and CI
 

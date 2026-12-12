@@ -47,13 +47,18 @@ bool parseMacro(
     std::string& error
 );
 
+// Experimental estimate used when a macro recorded from 0% is started from a
+// Geometry Dash start position. Macro files generally do not store player
+// position, so this maps the reported progress percentage linearly onto the
+// macro's event duration. The feature is opt-in because speed changes and
+// non-linear level layouts can make that estimate imperfect.
+double estimateMacroOffsetForPercent(const Macro& macro, double percent);
+
 // Matches user clicks against macro presses.
 //
-// The mod never plays a macro on its own. This class only answers one
-// question: "the user just clicked at time T - is there an unconsumed macro
-// press within `tolerance` seconds of T?" If yes, the caller blocks the
-// user's click and plays the macro click instead. If no, the user's own
-// click goes through untouched.
+// The timing-assist mode asks whether an unconsumed macro press is close to a
+// user press. Full-pattern playback uses the same normalized event timeline,
+// but does not require a separate user press for every macro event.
 class MacroMatcher {
 public:
     void setMacro(const Macro* macro);
@@ -66,7 +71,10 @@ public:
     // Find the unconsumed macro press closest to `userTime` for the given
     // button/player within `tolerance` seconds. Returns the event index, or
     // -1 if there is no match. Does not consume the event.
-    int findPress(double userTime, int button, bool player2, double tolerance) const;
+    int findPress(
+        double userTime, int button, bool player2, double tolerance,
+        double earliestMacroTime = 0.0
+    ) const;
 
     // Find the release event that pairs with the press at `pressIndex`
     // (same button/player, first release after the press). -1 if none.
