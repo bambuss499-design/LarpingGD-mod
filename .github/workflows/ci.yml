@@ -48,6 +48,31 @@ jobs:
           sdk: given
           target: ${{ matrix.config.target }}
           combine: true
+      - name: Capture build diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          diagnostic=$(mktemp)
+          if [ -f build/build.ninja ] || [ -f build/Makefile ]; then
+            cmake --build build --verbose --parallel 2 >"$diagnostic" 2>&1 || true
+          else
+            {
+              echo "No generated build system found. GEODE_SDK=${GEODE_SDK:-<unset>}"
+              if [ -n "${GEODE_SDK:-}" ]; then ls -la "$GEODE_SDK"; fi
+              for file in build/CMakeFiles/CMakeError.log build/CMakeFiles/CMakeOutput.log; do
+                if [ -f "$file" ]; then echo "--- $file ---"; tail -n 80 "$file"; fi
+              done
+            } >"$diagnostic" 2>&1
+          fi
+          python - "$diagnostic" <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          if not lines:
+              lines = ["No diagnostic output was captured."]
+          for line in lines[-100:]:
+              line = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+              print(f"::error title=Geode build diagnostic::{line}")
+          PY
 
   package:
     name: Package platform builds
