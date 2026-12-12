@@ -62,9 +62,9 @@
 		},
 		"exclude-mode-wave": {
 			"type": "bool",
-			"default": true,
+			"default": false,
 			"name": "Macro-only: Wave",
-			"description": "When enabled, disable physical player input and play the macro while in Wave mode; skip macro events in other modes. Enabled by default for automatic Wave playback."
+			"description": "When enabled, disable physical player input and play the macro while in Wave mode; skip macro events in other modes. Off by default to keep Wave under manual control."
 		},
 		"exclude-mode-robot": {
 			"type": "bool",

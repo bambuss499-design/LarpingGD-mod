@@ -62,7 +62,7 @@ inline constexpr std::array<GameModeOption, 8> GAME_MODE_OPTIONS{{
     {GameMode::Ship,   "Ship",   "exclude-mode-ship",   true},
     {GameMode::Ball,   "Ball",   "exclude-mode-ball",   false},
     {GameMode::UFO,    "UFO",    "exclude-mode-ufo",    false},
-    {GameMode::Wave,   "Wave",   "exclude-mode-wave",   true},
+    {GameMode::Wave,   "Wave",   "exclude-mode-wave",   false},
     {GameMode::Robot,  "Robot",  "exclude-mode-robot",  false},
     {GameMode::Spider, "Spider", "exclude-mode-spider", false},
     {GameMode::Swing,  "Swing",  "exclude-mode-swing",  false},

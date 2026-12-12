@@ -19,7 +19,7 @@ int main() {
     // of the host-side regression suite.
     CHECK(GAME_MODE_OPTIONS.size() == 8);
     CHECK(GAME_MODE_OPTIONS[static_cast<std::size_t>(GameMode::Ship)].macroOnlyByDefault);
-    CHECK(GAME_MODE_OPTIONS[static_cast<std::size_t>(GameMode::Wave)].macroOnlyByDefault);
+    CHECK(!GAME_MODE_OPTIONS[static_cast<std::size_t>(GameMode::Wave)].macroOnlyByDefault);
     CHECK(!GAME_MODE_OPTIONS[static_cast<std::size_t>(GameMode::Cube)].macroOnlyByDefault);
     CHECK(!GAME_MODE_OPTIONS[static_cast<std::size_t>(GameMode::Swing)].macroOnlyByDefault);
 

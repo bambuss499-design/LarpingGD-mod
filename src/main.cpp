@@ -174,7 +174,7 @@ protected:
         }
 
         auto defaults = CCLabelBMFont::create(
-            "Wave and Ship start macro-only. Full pattern plays while selected.",
+            "Ship starts macro-only; Wave defaults to manual control.",
             "chatFont.fnt"
         );
         if (defaults) {

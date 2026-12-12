@@ -9,7 +9,7 @@ Open the level pause menu and press **Macro Assist** to open its popup.
 - **Macro Assist** is the master on/off switch.
 - **Timing assist** keeps the player in control. A press within the configured tolerance of an unconsumed macro press is replaced by the recorded press and hold duration; unmatched inputs pass through unchanged. Turning on a per-mode macro-only switch overrides timing assist for that mode.
 - **Arm playback globally** starts the macro timeline from your first gameplay press. The recorded press/release stream is injected only in modes selected as macro-only; other modes remain player-controlled. A selected mode also starts playback automatically when entered, even if this switch is off. Playback runs once per attempt.
-- **Exclude Gamemodes** opens switches for Cube, Ship, Ball, UFO, Wave, Robot, Spider, and Swing. When a switch is ON, the selected form is macro-only: physical input is swallowed and the macro plays until that player leaves the mode. When OFF, the player controls that form and macro events for it are skipped. Ship and Wave are ON by default.
+- **Exclude Gamemodes** opens switches for Cube, Ship, Ball, UFO, Wave, Robot, Spider, and Swing. When a switch is ON, the selected form is macro-only: physical input is swallowed and the macro plays until that player leaves the mode. When OFF, the player controls that form and macro events for it are skipped. Ship is ON by default; Wave is OFF by default to keep its rapid taps under manual control.
 - Macro button and player channels are preserved, including dual-player events and button IDs supported by the imported format.
 
 ## Macros folder
@@ -42,7 +42,7 @@ There are many incompatible and sometimes undocumented macro formats, so “all 
 - **Enabled**: master switch. When off, user inputs pass through and active pattern playback is stopped safely.
 - **Match tolerance (seconds)**: symmetric early/late timing window in timing-assist mode, 0.05–2.00 seconds; default 1.00 second.
 - **Arm playback globally**: arm the timeline from your first gameplay press; per-mode macro-only switches also start playback automatically when entered.
-- **Exclude [gamemode]**: ON means that form is macro-only (user input is blocked and the macro is played). Ship and Wave default ON; other modes are manual by default.
+- **Exclude [gamemode]**: ON means that form is macro-only (user input is blocked and the macro is played). Ship defaults ON; Wave and the other forms default OFF for manual control.
 - **Experimental start-position offset**: opt-in percentage-based timeline estimate; off by default.
 
 ## Build and CI
