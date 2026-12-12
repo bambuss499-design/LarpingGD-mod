@@ -1,0 +1,34 @@
+{
+	"geode": "v5.11.2",
+	"gd": {
+		"win": "2.2081",
+		"android": "2.2081",
+		"mac": "2.2081",
+		"ios": "2.2081"
+	},
+	"id": "bambuss499.macro-assist",
+	"name": "Macro Assist",
+	"version": "v1.0.0",
+	"developer": "bambuss499",
+	"description": "Import supported Geometry Dash macro formats, play the level yourself, and let the mod fix your timing. When your click is within the configured time window of a macro click, your input is blocked and the macro click is substituted. Outside that window, your click passes through. The mod never plays the macro on its own.",
+	"settings": {
+		"enabled": {
+			"type": "bool",
+			"default": true,
+			"name": "Enabled",
+			"description": "Master switch for click matching. When off, all of your clicks go through untouched."
+		},
+		"tolerance": {
+			"type": "float",
+			"default": 1.0,
+			"min": 0.05,
+			"max": 2.0,
+			"name": "Match tolerance (seconds)",
+			"description": "How close (in seconds) your click must be to a macro click for the mod to block your click and play the macro click instead. Clicks further away than this go through as your own click.",
+			"control": {
+				"arrow-step": 0.05,
+				"slider-step": 0.05
+			}
+		}
+	}
+}
