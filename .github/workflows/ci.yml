@@ -83,11 +83,14 @@ jobs:
             fi
           fi
           python - "$diagnostic" <<'PY'
-          import pathlib, sys
-          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          import pathlib, re, sys
+          all_lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          lines = [line for line in all_lines if re.search(r"(fatal error:|error:|FAILED:|error generated|CMake Error|undefined reference)", line, re.IGNORECASE)]
+          if not lines:
+              lines = all_lines[-20:]
           if not lines:
               lines = ["No diagnostic output was captured."]
-          message = "\n".join(lines[-40:])
+          message = "\n".join(line[-700:] for line in lines[-12:])[-3000:]
           message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
           print(f"::notice title=Geode build diagnostic::{message}")
           PY
