@@ -8,12 +8,13 @@ Open the level pause menu and press **Macro Assist** to open its popup.
 
 - **Macro Assist** is the master on/off switch.
 - **Timing assist** (Full pattern playback off) keeps the player in control. A press within the configured tolerance of an unconsumed macro press is replaced by the recorded press and hold duration; unmatched inputs pass through unchanged.
-- **Full pattern playback** starts when you make your first gameplay press, then feeds the macro's complete press/release stream to the game. This includes rapid tap/hold patterns used by wave and other modes, so you do not need to time every event yourself. Playback runs once per attempt; after the macro ends, normal input is passed through again. This is intended for practice and can play a run with little or no ongoing input.
+- **Full pattern playback** starts on your first press in an included mode, then feeds the macro's press/release stream to the game. Playback runs once per attempt. Excluded mode segments pass your controls through unchanged and only skip events for that mode; playback resumes when the player returns to an included mode.
+- **Exclude Gamemodes** opens eight per-mode switches: Cube, Ship, Ball, UFO, Wave, Robot, Spider, and Swing. An enabled switch bypasses both timing assistance and full-pattern input in that mode, leaving the player's controls alone. Ship and Wave are excluded by default so rapid Wave taps stay under your control; turn either switch off if you want the macro to handle that mode.
 - Macro button and player channels are preserved, including dual-player events and button IDs supported by the imported format.
 
 ## Macros folder
 
-The popup creates a `macros` folder inside this mod's Geode save directory. Use **Open Folder** to find it, copy supported files into it, and press **Scan Folder**. The popup can auto-load a file whose level ID/name matches the current level (or the only file in the folder); **Previous** and **Next / Load** cycle the rest of the scanned library without reopening a file picker. **Import File** remains available for a one-off file.
+The popup creates a `macros` folder inside this mod's Geode save directory. Use **Open Folder** to find it, copy supported files into it, then press **Browse Macros**. A scrollable library lists every supported file by name; click any row to load it. **Import File** remains available for a one-off file.
 
 ## Experimental start-position support
 
@@ -41,6 +42,7 @@ There are many incompatible and sometimes undocumented macro formats, so “all 
 - **Enabled**: master switch. When off, user inputs pass through and active pattern playback is stopped safely.
 - **Match tolerance (seconds)**: symmetric early/late timing window in timing-assist mode, 0.05–2.00 seconds; default 1.00 second.
 - **Full pattern playback**: optional one-press playback mode; off by default.
+- **Exclude [gamemode]**: per-mode bypass switches shown in the pause-menu subtab. Ship and Wave default to excluded; excluded modes pass user input through.
 - **Experimental start-position offset**: opt-in percentage-based timeline estimate; off by default.
 
 ## Build and CI

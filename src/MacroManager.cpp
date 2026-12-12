@@ -2,6 +2,7 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/GJBaseGameLayer.hpp>
+#include <Geode/binding/PlayerObject.hpp>
 #include <Geode/loader/Log.hpp>
 #include <Geode/loader/Mod.hpp>
 
@@ -9,6 +10,27 @@
 #include <cmath>
 
 namespace macroassist {
+
+namespace {
+
+GameMode gameModeForPlayer(GJBaseGameLayer* layer, bool player2) {
+    if (!layer) return GameMode::Cube;
+    PlayerObject* player = player2 ? layer->m_player2 : layer->m_player1;
+    if (!player) return GameMode::Cube;
+
+    // These flags are Geometry Dash's current icon mode state. m_isBird is
+    // UFO, and m_isDart is Wave in the 2.2081 bindings.
+    if (player->m_isShip) return GameMode::Ship;
+    if (player->m_isBall) return GameMode::Ball;
+    if (player->m_isBird) return GameMode::UFO;
+    if (player->m_isDart) return GameMode::Wave;
+    if (player->m_isRobot) return GameMode::Robot;
+    if (player->m_isSpider) return GameMode::Spider;
+    if (player->m_isSwing) return GameMode::Swing;
+    return GameMode::Cube;
+}
+
+} // namespace
 
 MacroManager& MacroManager::get() {
     static MacroManager instance;
@@ -25,6 +47,16 @@ bool MacroManager::fullPlaybackEnabled() const {
 
 bool MacroManager::startPositionEnabled() const {
     return geode::Mod::get()->getSettingValue<bool>("start-position-offset");
+}
+
+bool MacroManager::modeExcluded(GJBaseGameLayer* layer, bool player2) const {
+    const GameMode mode = gameModeForPlayer(layer, player2);
+    const auto option = std::find_if(
+        GAME_MODE_OPTIONS.begin(), GAME_MODE_OPTIONS.end(),
+        [mode](const GameModeOption& candidate) { return candidate.mode == mode; }
+    );
+    return option != GAME_MODE_OPTIONS.end() &&
+        geode::Mod::get()->getSettingValue<bool>(option->exclusionSetting);
 }
 
 double MacroManager::tolerance() const {
@@ -88,6 +120,9 @@ bool MacroManager::loadMacro(
     m_playbackAttempted = false;
     m_playbackComplete = false;
     m_playbackIndex = 0;
+    for (auto& row : m_playbackDesiredHeld) {
+        for (bool& held : row) held = false;
+    }
     for (auto& row : m_playbackHeld) {
         for (bool& held : row) held = false;
     }
@@ -119,6 +154,9 @@ void MacroManager::unloadMacro(GJBaseGameLayer* activeLayer) {
     m_playbackAttempted = false;
     m_playbackComplete = false;
     m_playbackIndex = 0;
+    for (auto& row : m_playbackDesiredHeld) {
+        for (bool& held : row) held = false;
+    }
     for (auto& row : m_playbackHeld) {
         for (bool& held : row) held = false;
     }
@@ -150,14 +188,14 @@ void MacroManager::releaseActiveInputs(GJBaseGameLayer* layer) {
     if (layer) {
         for (int player = 0; player < 2; ++player) {
             for (int button = 1; button <= 3; ++button) {
-                if (m_playbackHeld[player][button]) {
-                    inject(layer, false, button, player != 0);
-                }
-                if (m_slots[player][button].macroHeld) {
+                if (m_playbackHeld[player][button] || m_slots[player][button].macroHeld) {
                     inject(layer, false, button, player != 0);
                 }
             }
         }
+    }
+    for (auto& row : m_playbackDesiredHeld) {
+        for (bool& held : row) held = false;
     }
     for (auto& row : m_playbackHeld) {
         for (bool& held : row) held = false;
@@ -170,36 +208,30 @@ void MacroManager::releaseActiveInputs(GJBaseGameLayer* layer) {
 void MacroManager::seekPlayback(GJBaseGameLayer* layer, double macroTime) {
     if (!layer || !m_hasMacro) return;
 
-    // Release the previous playback state first; practice checkpoints can
-    // rewind while a wave/ship input is being held.
+    // Release only inputs actually injected into the game. The logical state
+    // is rebuilt from the macro below, then re-applied only in included modes.
     for (int player = 0; player < 2; ++player) {
         for (int button = 1; button <= 3; ++button) {
             if (m_playbackHeld[player][button]) {
                 inject(layer, false, button, player != 0);
                 m_playbackHeld[player][button] = false;
             }
+            m_playbackDesiredHeld[player][button] = false;
         }
     }
 
     m_playbackIndex = 0;
     while (m_playbackIndex < m_macro.events.size() &&
            m_macro.timeOf(m_macro.events[m_playbackIndex]) < macroTime - 1e-9) {
-        const auto& event = m_macro.events[m_playbackIndex];
+        const auto& event = m_macro.events[m_playbackIndex++];
         if (event.button >= 1 && event.button <= 3) {
-            m_playbackHeld[event.player2 ? 1 : 0][event.button] = event.down;
+            m_playbackDesiredHeld[event.player2 ? 1 : 0][event.button] = event.down;
         }
-        ++m_playbackIndex;
     }
 
-    // Reconstruct the state at the seek point (notably a press that began
-    // just before a selected start position and is still held there).
-    for (int player = 0; player < 2; ++player) {
-        for (int button = 1; button <= 3; ++button) {
-            if (m_playbackHeld[player][button]) {
-                inject(layer, true, button, player != 0);
-            }
-        }
-    }
+    // Reconstruct a hold that began before the current position, unless this
+    // player's current mode is excluded from macro assistance.
+    synchronizePlaybackHolds(layer);
 }
 
 void MacroManager::beginPlayback(GJBaseGameLayer* layer, double macroTime) {
@@ -217,6 +249,26 @@ void MacroManager::beginPlayback(GJBaseGameLayer* layer, double macroTime) {
     geode::log::info("Started full-pattern playback at macro time {:.3f}s", macroTime);
 }
 
+void MacroManager::synchronizePlaybackHolds(GJBaseGameLayer* layer) {
+    if (!layer) return;
+
+    for (int player = 0; player < 2; ++player) {
+        const bool excluded = modeExcluded(layer, player != 0);
+        for (int button = 1; button <= 3; ++button) {
+            bool& injectedHeld = m_playbackHeld[player][button];
+            const bool desiredHeld = m_playbackDesiredHeld[player][button];
+
+            if (excluded) {
+                if (injectedHeld) inject(layer, false, button, player != 0);
+                injectedHeld = false;
+            } else if (injectedHeld != desiredHeld) {
+                inject(layer, desiredHeld, button, player != 0);
+                injectedHeld = desiredHeld;
+            }
+        }
+    }
+}
+
 void MacroManager::tickPlayback(GJBaseGameLayer* layer, double macroTime) {
     if (!layer || !m_playbackStarted) return;
 
@@ -225,9 +277,17 @@ void MacroManager::tickPlayback(GJBaseGameLayer* layer, double macroTime) {
         const auto& event = m_macro.events[m_playbackIndex++];
         if (event.button < 1 || event.button > 3) continue;
 
-        inject(layer, event.down, event.button, event.player2);
-        m_playbackHeld[event.player2 ? 1 : 0][event.button] = event.down;
+        const int player = event.player2 ? 1 : 0;
+        m_playbackDesiredHeld[player][event.button] = event.down;
+        if (!modeExcluded(layer, event.player2)) {
+            inject(layer, event.down, event.button, event.player2);
+            m_playbackHeld[player][event.button] = event.down;
+        }
     }
+
+    // Releases/presses on a mode boundary are reconciled after all due events,
+    // so an excluded segment never leaves a wave/ship hold stuck.
+    synchronizePlaybackHolds(layer);
 
     if (m_playbackIndex >= m_macro.events.size()) {
         // Malformed or truncated files can end on a held press. Never leave a
@@ -236,8 +296,9 @@ void MacroManager::tickPlayback(GJBaseGameLayer* layer, double macroTime) {
             for (int button = 1; button <= 3; ++button) {
                 if (m_playbackHeld[player][button]) {
                     inject(layer, false, button, player != 0);
-                    m_playbackHeld[player][button] = false;
                 }
+                m_playbackHeld[player][button] = false;
+                m_playbackDesiredHeld[player][button] = false;
             }
         }
         m_playbackStarted = false;
@@ -252,8 +313,9 @@ void MacroManager::cancelPlayback(GJBaseGameLayer* layer) {
             for (int button = 1; button <= 3; ++button) {
                 if (m_playbackHeld[player][button]) {
                     inject(layer, false, button, player != 0);
-                    m_playbackHeld[player][button] = false;
                 }
+                m_playbackHeld[player][button] = false;
+                m_playbackDesiredHeld[player][button] = false;
             }
         }
         m_playbackStarted = false;
@@ -273,14 +335,37 @@ bool MacroManager::onButton(
     const bool player2 = !isPlayer1;
     Slot& slot = m_slots[player2 ? 1 : 0][button];
 
+    if (!enabled() || !m_hasMacro) {
+        if (!down && slot.blockUserRelease) {
+            slot.blockUserRelease = false;
+            return true;
+        }
+        if (down && (slot.blockUserRelease || slot.macroHeld)) return true;
+        return false;
+    }
+
+    ensureTimeline(now, levelPercent);
+
+    // Excluded modes are entirely player-controlled. Clear any timing-assist
+    // state left by the previous mode before letting the physical input pass.
+    if (modeExcluded(activeLayer, player2)) {
+        if (slot.macroHeld) inject(activeLayer, false, button, player2);
+        slot = Slot{};
+        m_pending.erase(
+            std::remove_if(m_pending.begin(), m_pending.end(), [button, player2](const ScheduledEvent& event) {
+                return event.button == button && event.player2 == player2;
+            }),
+            m_pending.end()
+        );
+        ++m_passthrough;
+        return false;
+    }
+
     if (!down && slot.blockUserRelease) {
         slot.blockUserRelease = false;
         return true;
     }
     if (down && (slot.blockUserRelease || slot.macroHeld)) return true;
-
-    if (!enabled() || !m_hasMacro) return false;
-    ensureTimeline(now, levelPercent);
 
     if (fullPlaybackEnabled()) {
         if (m_playbackStarted) return true;
@@ -367,9 +452,36 @@ void MacroManager::tick(GJBaseGameLayer* layer, double now, double levelPercent)
         tickPlayback(layer, macroTimeAt(now));
     }
 
+    // A mode may change without another user input. Release and cancel any
+    // pending timing substitution as soon as its player's mode is excluded.
+    for (int player = 0; player < 2; ++player) {
+        if (!modeExcluded(layer, player != 0)) continue;
+        for (int button = 1; button <= 3; ++button) {
+            Slot& slot = m_slots[player][button];
+            if (slot.macroHeld) {
+                inject(layer, false, button, player != 0);
+                m_pending.erase(
+                    std::remove_if(m_pending.begin(), m_pending.end(), [player, button](const ScheduledEvent& event) {
+                        return event.player2 == (player != 0) && event.button == button;
+                    }),
+                    m_pending.end()
+                );
+                slot = Slot{};
+            } else {
+                // Do not eat a physical release that follows a user press in
+                // the now-manual mode.
+                slot.blockUserRelease = false;
+            }
+        }
+    }
+
     size_t due = 0;
     while (due < m_pending.size() && m_pending[due].time <= now) {
         const ScheduledEvent& event = m_pending[due];
+        if (event.down && modeExcluded(layer, event.player2)) {
+            ++due;
+            continue;
+        }
         inject(layer, event.down, event.button, event.player2);
         if (!event.down && event.button >= 1 && event.button <= 3) {
             m_slots[event.player2 ? 1 : 0][event.button].macroHeld = false;
@@ -386,6 +498,9 @@ void MacroManager::resetAttempt() {
     m_pending.clear();
     for (auto& row : m_slots) {
         for (auto& slot : row) slot = Slot{};
+    }
+    for (auto& row : m_playbackDesiredHeld) {
+        for (bool& held : row) held = false;
     }
     for (auto& row : m_playbackHeld) {
         for (bool& held : row) held = false;

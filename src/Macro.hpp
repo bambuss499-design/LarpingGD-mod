@@ -6,6 +6,7 @@
 // library and matjson, which Geode bundles) so the parsers and the matcher
 // can be unit-tested on the host without the game. See tests/.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,6 +36,37 @@ struct Macro {
         return event.hasExplicitTime ? event.explicitTime : static_cast<double>(event.frame) / fps;
     }
 };
+
+// Geometry Dash's eight playable icon modes. The setting metadata is shared by
+// the popup and playback code so every mode has one stable persisted toggle.
+enum class GameMode : uint8_t {
+    Cube,
+    Ship,
+    Ball,
+    UFO,
+    Wave,
+    Robot,
+    Spider,
+    Swing,
+};
+
+struct GameModeOption {
+    GameMode mode;
+    const char* label;
+    const char* exclusionSetting;
+    bool excludedByDefault;
+};
+
+inline constexpr std::array<GameModeOption, 8> GAME_MODE_OPTIONS{{
+    {GameMode::Cube,   "Cube",   "exclude-mode-cube",   false},
+    {GameMode::Ship,   "Ship",   "exclude-mode-ship",   true},
+    {GameMode::Ball,   "Ball",   "exclude-mode-ball",   false},
+    {GameMode::UFO,    "UFO",    "exclude-mode-ufo",    false},
+    {GameMode::Wave,   "Wave",   "exclude-mode-wave",   true},
+    {GameMode::Robot,  "Robot",  "exclude-mode-robot",  false},
+    {GameMode::Spider, "Spider", "exclude-mode-spider", false},
+    {GameMode::Swing,  "Swing",  "exclude-mode-swing",  false},
+}};
 
 // Parse macro file bytes into a Macro. The format is detected from the file
 // contents (with the file extension as a hint for ambiguous binary formats),

@@ -5,6 +5,7 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
 
 #include "Macro.hpp"
 #include "MacroManager.hpp"
@@ -21,6 +22,11 @@
 using namespace geode::prelude;
 
 namespace {
+
+struct LibraryEntry {
+    std::filesystem::path path;
+    macroassist::Macro macro;
+};
 
 void showAlert(const char* title, const std::string& description) {
     FLAlertLayer::create(title, gd::string(description.c_str()), "OK")->show();
@@ -46,30 +52,312 @@ std::string sourceFilename(const std::string& source) {
     return std::filesystem::path(source).filename().string();
 }
 
+std::vector<LibraryEntry> scanMacroLibrary(size_t& skipped, std::string& error) {
+    skipped = 0;
+    error.clear();
+    const auto folder = macrosFolder();
+
+    auto createResult = geode::utils::file::createDirectoryAll(folder);
+    if (createResult.isErr()) {
+        error = createResult.unwrapErr();
+        return {};
+    }
+
+    auto directoryResult = geode::utils::file::readDirectory(folder, false);
+    if (directoryResult.isErr()) {
+        error = directoryResult.unwrapErr();
+        return {};
+    }
+
+    std::vector<LibraryEntry> entries;
+    for (const auto& path : std::move(directoryResult).unwrap()) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec) || ec) continue;
+
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || size == 0 || size > 64u * 1024u * 1024u) {
+            ++skipped;
+            continue;
+        }
+
+        auto dataResult = geode::utils::file::readBinary(path);
+        if (dataResult.isErr()) {
+            ++skipped;
+            continue;
+        }
+
+        auto bytes = std::move(dataResult).unwrap();
+        macroassist::Macro macro;
+        std::string parseError;
+        if (!macroassist::parseMacro(bytes, getExtension(path), macro, parseError)) {
+            ++skipped;
+            continue;
+        }
+        entries.push_back(LibraryEntry{path, std::move(macro)});
+    }
+
+    std::sort(entries.begin(), entries.end(), [](const LibraryEntry& a, const LibraryEntry& b) {
+        return lowercase(a.path.filename().string()) < lowercase(b.path.filename().string());
+    });
+    return entries;
+}
+
+void refreshActiveMacroLabel(CCLabelBMFont* label) {
+    if (!label) return;
+    const auto& manager = macroassist::MacroManager::get();
+    if (!manager.hasMacro()) {
+        label->setString("Active macro: none");
+        return;
+    }
+
+    const auto text = fmt::format(
+        "Active: {}  |  {} events",
+        sourceFilename(manager.sourceName()), manager.macro().events.size()
+    );
+    label->setString(text.c_str());
+}
+
+std::string shortFilename(const std::filesystem::path& path) {
+    std::string name = path.filename().string();
+    constexpr size_t maxLength = 38;
+    if (name.size() <= maxLength) return name;
+
+    const std::string extension = path.extension().string();
+    const size_t keep = maxLength > extension.size() + 3
+        ? maxLength - extension.size() - 3
+        : maxLength;
+    return name.substr(0, keep) + "..." + extension;
+}
+
 } // namespace
 
-// A dedicated settings/library popup keeps the pause overlay uncluttered. The
-// macros folder is scanned in one operation; names are navigated in the popup
-// instead of forcing another native file-picker selection for every replay.
+// One row per GD 2.2 icon mode. These toggles persist to the same Geode
+// settings consumed by MacroManager during both timing assist and playback.
+class MacroModeExclusionPopup : public Popup {
+protected:
+    bool init() override {
+        if (!Popup::init(390.f, 390.f)) return false;
+        m_noElasticity = true;
+        this->setTitle("Exclude Gamemodes");
+
+        auto help = CCLabelBMFont::create(
+            "ON = your controls pass through; no macro input\nin this mode. Playback continues in other modes.",
+            "bigFont.fnt"
+        );
+        if (help) {
+            help->setScale(.32f);
+            m_mainLayer->addChildAtPosition(help, Anchor::Center, ccp(0.f, 139.f));
+        }
+
+        for (size_t i = 0; i < macroassist::GAME_MODE_OPTIONS.size(); ++i) {
+            const auto& option = macroassist::GAME_MODE_OPTIONS[i];
+            const float y = 92.f - static_cast<float>(i) * 29.f;
+
+            auto label = CCLabelBMFont::create(option.label, "bigFont.fnt");
+            if (label) {
+                label->setScale(.46f);
+                m_mainLayer->addChildAtPosition(label, Anchor::Center, ccp(-54.f, y));
+            }
+
+            auto offSprite = ButtonSprite::create("OFF", "goldFont.fnt", "GJ_button_06.png", .65f);
+            auto onSprite = ButtonSprite::create("ON", "goldFont.fnt", "GJ_button_01.png", .65f);
+            if (!offSprite || !onSprite) continue;
+
+            auto toggle = CCMenuItemToggler::create(
+                offSprite, onSprite, this, menu_selector(MacroModeExclusionPopup::onToggleMode)
+            );
+            if (!toggle) continue;
+            toggle->setTag(static_cast<int>(i));
+            toggle->toggle(Mod::get()->getSettingValue<bool>(option.exclusionSetting));
+            toggle->setScale(.62f);
+            m_buttonMenu->addChildAtPosition(toggle, Anchor::Center, ccp(143.f, y));
+        }
+
+        auto defaults = CCLabelBMFont::create(
+            "Wave and Ship start excluded for direct manual control.",
+            "chatFont.fnt"
+        );
+        if (defaults) {
+            defaults->setScale(.42f);
+            m_mainLayer->addChildAtPosition(defaults, Anchor::Center, ccp(0.f, -153.f));
+        }
+        return true;
+    }
+
+    void onToggleMode(CCObject* sender) {
+        auto* toggle = static_cast<CCMenuItemToggler*>(sender);
+        const int index = toggle->getTag();
+        if (index < 0 || index >= static_cast<int>(macroassist::GAME_MODE_OPTIONS.size())) return;
+        const auto& option = macroassist::GAME_MODE_OPTIONS[static_cast<size_t>(index)];
+        Mod::get()->setSettingValue<bool>(option.exclusionSetting, toggle->isToggled());
+    }
+
+public:
+    static MacroModeExclusionPopup* create() {
+        auto ret = new MacroModeExclusionPopup();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+// A scrollable, clickable file library replaces the old Previous/Next cycle.
+class MacroLibraryPopup : public Popup {
+protected:
+    std::vector<LibraryEntry> m_entries;
+    geode::ScrollLayer* m_scroll = nullptr;
+    CCLabelBMFont* m_statusLabel = nullptr;
+    CCLabelBMFont* m_parentActiveLabel = nullptr;
+    size_t m_skipped = 0;
+
+    bool init() override {
+        if (!Popup::init(460.f, 330.f)) return false;
+        m_noElasticity = true;
+        this->setTitle("Macro Library");
+
+        auto help = CCLabelBMFont::create(
+            "Select a file to load it. Only supported, readable macros are listed.",
+            "chatFont.fnt"
+        );
+        if (help) {
+            help->setScale(.43f);
+            m_mainLayer->addChildAtPosition(help, Anchor::Center, ccp(0.f, 132.f));
+        }
+
+        constexpr float scrollWidth = 410.f;
+        constexpr float scrollHeight = 210.f;
+        m_scroll = geode::ScrollLayer::create(CCSize(scrollWidth, scrollHeight), true, true);
+        if (!m_scroll) return false;
+        m_scroll->setStealingTouches(false);
+        m_mainLayer->addChildAtPosition(m_scroll, Anchor::Center, ccp(0.f, 4.f));
+
+        m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
+        if (m_statusLabel) {
+            m_statusLabel->setScale(.44f);
+            m_mainLayer->addChildAtPosition(m_statusLabel, Anchor::Center, ccp(0.f, -128.f));
+        }
+
+        this->rebuildRows();
+        return true;
+    }
+
+    void rebuildRows() {
+        if (!m_scroll || !m_scroll->m_contentLayer) return;
+        m_scroll->m_contentLayer->removeAllChildrenWithCleanup(true);
+
+        constexpr float width = 410.f;
+        constexpr float rowHeight = 39.f;
+        const float contentHeight = std::max(
+            210.f,
+            12.f + rowHeight * static_cast<float>(m_entries.size())
+        );
+        m_scroll->setContentLayerSize(CCSize(width, contentHeight));
+
+        if (m_entries.empty()) {
+            auto empty = CCLabelBMFont::create(
+                "No supported macros found. Put files in the macros folder and rescan.",
+                "chatFont.fnt"
+            );
+            if (empty) {
+                empty->setScale(.48f);
+                empty->setPosition(ccp(width * .5f, contentHeight * .5f));
+                m_scroll->m_contentLayer->addChild(empty);
+            }
+        } else {
+            const auto& manager = macroassist::MacroManager::get();
+            for (size_t i = 0; i < m_entries.size(); ++i) {
+                const auto& entry = m_entries[i];
+                const bool active = manager.hasMacro() &&
+                    manager.sourceName() == entry.path.string();
+                std::string rowText = shortFilename(entry.path);
+                if (active) rowText = "ACTIVE  " + rowText;
+
+                auto sprite = ButtonSprite::create(
+                    rowText.c_str(), "goldFont.fnt", active ? "GJ_button_01.png" : "GJ_button_05.png", .72f
+                );
+                if (!sprite) continue;
+                auto menu = CCMenu::create();
+                if (!menu) continue;
+                menu->setPosition(CCPointZero);
+
+                auto item = CCMenuItemSpriteExtra::create(
+                    sprite, this, menu_selector(MacroLibraryPopup::onSelectMacro)
+                );
+                if (!item) continue;
+                item->setTag(static_cast<int>(i));
+                item->setScale(.74f);
+                item->setPosition(ccp(
+                    width * .5f,
+                    contentHeight - 7.f - rowHeight * (static_cast<float>(i) + .5f)
+                ));
+                menu->addChild(item);
+                m_scroll->m_contentLayer->addChild(menu);
+            }
+        }
+        m_scroll->scrollToTop();
+
+        if (m_statusLabel) {
+            const std::string status = fmt::format(
+                "{} supported file(s)  |  {} skipped",
+                m_entries.size(), m_skipped
+            );
+            m_statusLabel->setString(status.c_str());
+        }
+    }
+
+    void onSelectMacro(CCObject* sender) {
+        const int index = sender->getTag();
+        if (index < 0 || index >= static_cast<int>(m_entries.size())) return;
+        const auto& entry = m_entries[static_cast<size_t>(index)];
+        if (!macroassist::MacroManager::get().loadMacro(
+                entry.macro, entry.path.string(), PlayLayer::get())) {
+            showAlert("Macro load failed", "This macro does not contain any usable click events.");
+            return;
+        }
+
+        if (m_statusLabel) {
+            const auto status = fmt::format("Loaded: {}", entry.path.filename().string());
+            m_statusLabel->setString(status.c_str());
+        }
+        refreshActiveMacroLabel(m_parentActiveLabel);
+        this->rebuildRows();
+    }
+
+public:
+    static MacroLibraryPopup* create(
+        std::vector<LibraryEntry> entries,
+        size_t skipped,
+        CCLabelBMFont* parentActiveLabel
+    ) {
+        auto ret = new MacroLibraryPopup();
+        ret->m_entries = std::move(entries);
+        ret->m_skipped = skipped;
+        ret->m_parentActiveLabel = parentActiveLabel;
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+// Pause-menu popup for switches, folder access, import, and macro selection.
 class MacroAssistPopup : public Popup {
 protected:
-    struct LibraryEntry {
-        std::filesystem::path path;
-        macroassist::Macro macro;
-    };
-
-    CCLabelBMFont* m_libraryLabel = nullptr;
     CCLabelBMFont* m_activeLabel = nullptr;
+    CCLabelBMFont* m_libraryLabel = nullptr;
     CCLabelBMFont* m_folderLabel = nullptr;
     CCMenuItemToggler* m_enabledToggle = nullptr;
     CCMenuItemToggler* m_playbackToggle = nullptr;
     CCMenuItemToggler* m_startOffsetToggle = nullptr;
     async::TaskHolder<Result<std::optional<std::filesystem::path>>> m_pickTask;
-    std::vector<LibraryEntry> m_library;
-    size_t m_libraryIndex = static_cast<size_t>(-1);
 
     bool init() override {
-        if (!Popup::init(400.f, 300.f)) return false;
+        if (!Popup::init(440.f, 330.f)) return false;
         m_noElasticity = true;
         this->setTitle("Macro Assist");
 
@@ -78,56 +366,59 @@ protected:
             Mod::get()->getSettingValue<bool>("enabled"),
             menu_selector(MacroAssistPopup::onToggleEnabled),
             m_enabledToggle,
-            88.f
+            116.f
         );
         this->addToggleRow(
             "Full pattern playback",
             Mod::get()->getSettingValue<bool>("pattern-playback"),
             menu_selector(MacroAssistPopup::onTogglePlayback),
             m_playbackToggle,
-            54.f
+            86.f
         );
         this->addToggleRow(
             "Experimental start-position offset",
             Mod::get()->getSettingValue<bool>("start-position-offset"),
             menu_selector(MacroAssistPopup::onToggleStartOffset),
             m_startOffsetToggle,
-            20.f
+            56.f
         );
 
         auto help = CCLabelBMFont::create(
-            "Pattern mode starts on your first press and replays all buttons,\nincluding rapid wave inputs. One run per attempt.",
-            "bigFont.fnt"
+            "Excluded modes are manual; playback continues in the other modes.",
+            "chatFont.fnt"
         );
         if (help) {
-            help->setScale(.30f);
-            m_mainLayer->addChildAtPosition(help, Anchor::Center, ccp(0.f, -10.f));
+            help->setScale(.43f);
+            m_mainLayer->addChildAtPosition(help, Anchor::Center, ccp(0.f, 25.f));
         }
 
         m_folderLabel = CCLabelBMFont::create("", "chatFont.fnt");
         if (m_folderLabel) {
-            m_folderLabel->setScale(.42f);
-            m_mainLayer->addChildAtPosition(m_folderLabel, Anchor::Center, ccp(0.f, -34.f));
+            m_folderLabel->setScale(.34f);
+            m_mainLayer->addChildAtPosition(m_folderLabel, Anchor::Center, ccp(0.f, -1.f));
         }
 
-        m_libraryLabel = CCLabelBMFont::create("", "bigFont.fnt");
+        m_libraryLabel = CCLabelBMFont::create("", "chatFont.fnt");
         if (m_libraryLabel) {
-            m_libraryLabel->setScale(.36f);
-            m_mainLayer->addChildAtPosition(m_libraryLabel, Anchor::Center, ccp(0.f, -54.f));
+            m_libraryLabel->setScale(.42f);
+            m_mainLayer->addChildAtPosition(m_libraryLabel, Anchor::Center, ccp(0.f, -20.f));
         }
 
         m_activeLabel = CCLabelBMFont::create("", "bigFont.fnt");
         if (m_activeLabel) {
             m_activeLabel->setScale(.34f);
-            m_mainLayer->addChildAtPosition(m_activeLabel, Anchor::Center, ccp(0.f, -72.f));
+            m_mainLayer->addChildAtPosition(m_activeLabel, Anchor::Center, ccp(0.f, -40.f));
         }
 
-        this->addButton("Open Folder", menu_selector(MacroAssistPopup::onOpenFolder), ccp(-135.f, -105.f));
-        this->addButton("Scan Folder", menu_selector(MacroAssistPopup::onScanFolder), ccp(-45.f, -105.f));
-        this->addButton("Previous", menu_selector(MacroAssistPopup::onPreviousMacro), ccp(45.f, -105.f));
-        this->addButton("Next / Load", menu_selector(MacroAssistPopup::onNextMacro), ccp(135.f, -105.f));
-        this->addButton("Import File", menu_selector(MacroAssistPopup::onImportMacro), ccp(-70.f, -135.f));
-        this->addButton("Unload Macro", menu_selector(MacroAssistPopup::onUnloadMacro), ccp(70.f, -135.f));
+        this->addButton(
+            "Browse Macros", menu_selector(MacroAssistPopup::onBrowseMacros), ccp(-105.f, -83.f)
+        );
+        this->addButton(
+            "Exclude Gamemodes", menu_selector(MacroAssistPopup::onOpenModeExclusions), ccp(105.f, -83.f)
+        );
+        this->addButton("Open Folder", menu_selector(MacroAssistPopup::onOpenFolder), ccp(-132.f, -125.f));
+        this->addButton("Import File", menu_selector(MacroAssistPopup::onImportMacro), ccp(0.f, -125.f));
+        this->addButton("Unload Macro", menu_selector(MacroAssistPopup::onUnloadMacro), ccp(132.f, -125.f));
 
         auto folderResult = geode::utils::file::createDirectoryAll(macrosFolder());
         if (folderResult.isErr()) {
@@ -163,7 +454,7 @@ protected:
     }
 
     void addButton(const char* label, SEL_MenuHandler callback, CCPoint position) {
-        auto sprite = ButtonSprite::create(label, "goldFont.fnt", "GJ_button_05.png", .7f);
+        auto sprite = ButtonSprite::create(label, "goldFont.fnt", "GJ_button_05.png", .68f);
         if (!sprite) return;
         sprite->setScale(.68f);
         auto item = CCMenuItemSpriteExtra::create(sprite, this, callback);
@@ -186,6 +477,32 @@ protected:
         Mod::get()->setSettingValue<bool>("start-position-offset", toggle->isToggled());
     }
 
+    void onOpenModeExclusions(CCObject*) {
+        if (auto popup = MacroModeExclusionPopup::create()) popup->show();
+    }
+
+    void onBrowseMacros(CCObject*) {
+        size_t skipped = 0;
+        std::string error;
+        auto entries = scanMacroLibrary(skipped, error);
+        if (!error.empty()) {
+            showAlert("Macro scan failed", error);
+            return;
+        }
+
+        if (m_libraryLabel) {
+            const auto status = fmt::format(
+                "{} supported macro(s) found  |  {} skipped",
+                entries.size(), skipped
+            );
+            m_libraryLabel->setString(status.c_str());
+        }
+
+        if (auto popup = MacroLibraryPopup::create(std::move(entries), skipped, m_activeLabel)) {
+            popup->show();
+        }
+    }
+
     void onOpenFolder(CCObject*) {
         const auto folder = macrosFolder();
         auto result = geode::utils::file::createDirectoryAll(folder);
@@ -199,145 +516,6 @@ protected:
                 fmt::format("Could not open this folder on the current platform:\n{}", folder.string())
             );
         }
-    }
-
-    void onScanFolder(CCObject*) {
-        const auto folder = macrosFolder();
-        auto createResult = geode::utils::file::createDirectoryAll(folder);
-        if (createResult.isErr()) {
-            showAlert("Macro scan failed", createResult.unwrapErr());
-            return;
-        }
-
-        auto directoryResult = geode::utils::file::readDirectory(folder, false);
-        if (directoryResult.isErr()) {
-            showAlert("Macro scan failed", directoryResult.unwrapErr());
-            return;
-        }
-
-        std::vector<LibraryEntry> scanned;
-        size_t skipped = 0;
-        for (const auto& path : std::move(directoryResult).unwrap()) {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec) continue;
-            const auto fileSize = std::filesystem::file_size(path, ec);
-            if (ec || fileSize == 0 || fileSize > 64u * 1024u * 1024u) {
-                ++skipped;
-                continue;
-            }
-
-            auto dataResult = geode::utils::file::readBinary(path);
-            if (dataResult.isErr()) {
-                ++skipped;
-                continue;
-            }
-
-            auto bytes = std::move(dataResult).unwrap();
-            macroassist::Macro macro;
-            std::string error;
-            if (!macroassist::parseMacro(bytes, getExtension(path), macro, error)) {
-                ++skipped;
-                continue;
-            }
-            scanned.push_back(LibraryEntry{path, std::move(macro)});
-        }
-
-        std::sort(scanned.begin(), scanned.end(), [](const LibraryEntry& a, const LibraryEntry& b) {
-            return lowercase(a.path.filename().string()) < lowercase(b.path.filename().string());
-        });
-        m_library = std::move(scanned);
-        m_libraryIndex = static_cast<size_t>(-1);
-
-        // Prefer a match for the current level, then preserve the currently
-        // loaded library item, then use the only available file.
-        auto& manager = macroassist::MacroManager::get();
-        int currentLevelID = 0;
-        std::string currentLevelName;
-        if (auto* layer = PlayLayer::get(); layer && layer->m_level) {
-            currentLevelID = layer->m_level->m_levelID.value();
-            currentLevelName = lowercase(layer->m_level->m_levelName.c_str());
-        }
-        if (currentLevelID > 0) {
-            for (size_t i = 0; i < m_library.size(); ++i) {
-                if (m_library[i].macro.levelId == currentLevelID) {
-                    m_libraryIndex = i;
-                    break;
-                }
-            }
-        }
-        if (m_libraryIndex == static_cast<size_t>(-1) && !currentLevelName.empty()) {
-            for (size_t i = 0; i < m_library.size(); ++i) {
-                if (!m_library[i].macro.levelName.empty() &&
-                    lowercase(m_library[i].macro.levelName) == currentLevelName) {
-                    m_libraryIndex = i;
-                    break;
-                }
-            }
-        }
-        if (m_libraryIndex == static_cast<size_t>(-1)) {
-            const std::string activeSource = manager.sourceName();
-            for (size_t i = 0; i < m_library.size(); ++i) {
-                if (!activeSource.empty() && m_library[i].path.string() == activeSource) {
-                    m_libraryIndex = i;
-                    break;
-                }
-            }
-        }
-        if (m_libraryIndex == static_cast<size_t>(-1) && m_library.size() == 1) {
-            m_libraryIndex = 0;
-        }
-
-        // Auto-load only a strong match or a single unambiguous file; a folder
-        // full of unrelated macros must never silently replace the active one.
-        if (m_libraryIndex != static_cast<size_t>(-1)) {
-            const auto& entry = m_library[m_libraryIndex];
-            if (manager.sourceName() != entry.path.string()) {
-                manager.loadMacro(entry.macro, entry.path.string(), PlayLayer::get());
-            }
-        }
-
-        this->updateLibraryLabel(skipped);
-        this->updateActiveLabel();
-    }
-
-    void onPreviousMacro(CCObject*) {
-        if (m_library.empty()) {
-            showAlert("Macro library", "Scan the macros folder first. Add supported replay files to that folder.");
-            return;
-        }
-        if (m_libraryIndex == static_cast<size_t>(-1)) {
-            m_libraryIndex = 0;
-        } else if (m_libraryIndex == 0) {
-            m_libraryIndex = m_library.size() - 1;
-        } else {
-            --m_libraryIndex;
-        }
-        this->loadLibraryEntry();
-    }
-
-    void onNextMacro(CCObject*) {
-        if (m_library.empty()) {
-            showAlert("Macro library", "Scan the macros folder first. Add supported replay files to that folder.");
-            return;
-        }
-        if (m_libraryIndex == static_cast<size_t>(-1)) {
-            m_libraryIndex = 0;
-        } else {
-            m_libraryIndex = (m_libraryIndex + 1) % m_library.size();
-        }
-        this->loadLibraryEntry();
-    }
-
-    void loadLibraryEntry() {
-        if (m_libraryIndex >= m_library.size()) return;
-        const auto& entry = m_library[m_libraryIndex];
-        if (!macroassist::MacroManager::get().loadMacro(
-                entry.macro, entry.path.string(), PlayLayer::get())) {
-            showAlert("Macro load failed", "This macro does not contain any usable click events.");
-            return;
-        }
-        this->updateLibraryLabel();
-        this->updateActiveLabel();
     }
 
     void onImportMacro(CCObject*) {
@@ -409,40 +587,17 @@ protected:
     void updateFolderLabel() {
         if (!m_folderLabel) return;
         const std::string path = macrosFolder().string();
-        m_folderLabel->setString(fmt::format("Drop macros into: {}", path).c_str());
+        const std::string text = fmt::format("Macros folder: {}", path);
+        m_folderLabel->setString(text.c_str());
     }
 
-    void updateLibraryLabel(size_t skipped = 0) {
+    void updateLibraryLabel() {
         if (!m_libraryLabel) return;
-        std::string text;
-        if (m_library.empty()) {
-            text = "No supported macros found. Scan after adding files.";
-        } else if (m_libraryIndex == static_cast<size_t>(-1)) {
-            text = fmt::format("{} macros found. Use Previous / Next to load one.", m_library.size());
-        } else {
-            text = fmt::format(
-                "Folder macro {}/{}: {}",
-                m_libraryIndex + 1, m_library.size(),
-                m_library[m_libraryIndex].path.filename().string()
-            );
-        }
-        if (skipped > 0) text += fmt::format("  ({} unsupported/skipped)", skipped);
-        m_libraryLabel->setString(text.c_str());
+        m_libraryLabel->setString("Browse Macros to see and select files");
     }
 
     void updateActiveLabel() {
-        if (!m_activeLabel) return;
-        const auto& manager = macroassist::MacroManager::get();
-        std::string text;
-        if (!manager.hasMacro()) {
-            text = "Active macro: none";
-        } else {
-            text = fmt::format(
-                "Active: {}  |  {} events",
-                sourceFilename(manager.sourceName()), manager.macro().events.size()
-            );
-        }
-        m_activeLabel->setString(text.c_str());
+        refreshActiveMacroLabel(m_activeLabel);
     }
 
 public:

@@ -10,7 +10,7 @@
 	"name": "Macro Assist",
 	"version": "v1.0.0",
 	"developer": "bambuss499",
-	"description": "Load supported Geometry Dash macros from a folder or file. Use timing assistance or arm full-pattern playback with one press; the optional experimental start-position setting aligns the macro using the detected level percentage.",
+	"description": "Load and browse Geometry Dash macros, choose per-mode exclusions, use timing assistance or full-pattern playback, and optionally estimate an offset for start positions.",
 	"settings": {
 		"enabled": {
 			"type": "bool",
@@ -35,6 +35,54 @@
 			"default": false,
 			"name": "Full pattern playback",
 			"description": "After your first gameplay press, replay the remaining macro down/up events automatically. Intended for practice and may play the level without ongoing player input."
+		},
+		"exclude-mode-cube": {
+			"type": "bool",
+			"default": false,
+			"name": "Exclude Cube",
+			"description": "Pass player input through unchanged and skip macro assistance while in Cube mode."
+		},
+		"exclude-mode-ship": {
+			"type": "bool",
+			"default": true,
+			"name": "Exclude Ship",
+			"description": "Pass player input through unchanged and skip macro assistance while in Ship mode."
+		},
+		"exclude-mode-ball": {
+			"type": "bool",
+			"default": false,
+			"name": "Exclude Ball",
+			"description": "Pass player input through unchanged and skip macro assistance while in Ball mode."
+		},
+		"exclude-mode-ufo": {
+			"type": "bool",
+			"default": false,
+			"name": "Exclude UFO",
+			"description": "Pass player input through unchanged and skip macro assistance while in UFO mode."
+		},
+		"exclude-mode-wave": {
+			"type": "bool",
+			"default": true,
+			"name": "Exclude Wave",
+			"description": "Pass player input through unchanged and skip macro assistance while in Wave mode. Enabled by default so rapid Wave taps remain under your control."
+		},
+		"exclude-mode-robot": {
+			"type": "bool",
+			"default": false,
+			"name": "Exclude Robot",
+			"description": "Pass player input through unchanged and skip macro assistance while in Robot mode."
+		},
+		"exclude-mode-spider": {
+			"type": "bool",
+			"default": false,
+			"name": "Exclude Spider",
+			"description": "Pass player input through unchanged and skip macro assistance while in Spider mode."
+		},
+		"exclude-mode-swing": {
+			"type": "bool",
+			"default": false,
+			"name": "Exclude Swing",
+			"description": "Pass player input through unchanged and skip macro assistance while in Swing mode."
 		},
 		"start-position-offset": {
 			"type": "bool",

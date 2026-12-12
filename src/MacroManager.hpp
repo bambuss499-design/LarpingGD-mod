@@ -9,10 +9,9 @@ class GJBaseGameLayer;
 
 namespace macroassist {
 
-// Owns the loaded macro and supports two ways to use it:
-//  - timing assist replaces a player's nearby click with the recorded event;
-//  - full-pattern mode starts on the player's first press, then injects the
-//    recorded down/up stream without requiring one precise user press per event.
+// Owns the loaded macro and supports timing assist or full-pattern playback.
+// Per-mode exclusions pass player input through untouched and suppress only
+// that mode's macro events, so playback can resume in the next included mode.
 class MacroManager {
 public:
     static MacroManager& get();
@@ -67,6 +66,7 @@ private:
     bool enabled() const;
     bool fullPlaybackEnabled() const;
     bool startPositionEnabled() const;
+    bool modeExcluded(GJBaseGameLayer* layer, bool player2) const;
     double tolerance() const;
     void ensureTimeline(double now, double levelPercent);
     double macroTimeAt(double now) const;
@@ -76,6 +76,7 @@ private:
     void beginPlayback(GJBaseGameLayer* layer, double macroTime);
     void seekPlayback(GJBaseGameLayer* layer, double macroTime);
     void tickPlayback(GJBaseGameLayer* layer, double macroTime);
+    void synchronizePlaybackHolds(GJBaseGameLayer* layer);
     void cancelPlayback(GJBaseGameLayer* layer);
 
     Macro m_macro;
@@ -108,6 +109,9 @@ private:
     bool m_playbackAttempted = false;
     bool m_playbackComplete = false;
     size_t m_playbackIndex = 0;
+    // Logical macro state advances even while a mode is excluded; injected
+    // state tracks only buttons currently held inside the game.
+    bool m_playbackDesiredHeld[2][4] = {};
     bool m_playbackHeld[2][4] = {};
 
     double m_lastTickTime = 0.0;
