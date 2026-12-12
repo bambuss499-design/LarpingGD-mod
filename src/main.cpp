@@ -250,7 +250,7 @@ protected:
 
         // Prefer a match for the current level, then preserve the currently
         // loaded library item, then use the only available file.
-        const auto& manager = macroassist::MacroManager::get();
+        auto& manager = macroassist::MacroManager::get();
         int currentLevelID = 0;
         std::string currentLevelName;
         if (auto* layer = PlayLayer::get(); layer && layer->m_level) {
@@ -341,6 +341,7 @@ protected:
     }
 
     void onImportMacro(CCObject*) {
+        using namespace geode::utils::file;
         const auto folder = macrosFolder();
         auto createResult = geode::utils::file::createDirectoryAll(folder);
         if (createResult.isErr()) {
