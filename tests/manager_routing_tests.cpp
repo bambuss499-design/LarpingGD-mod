@@ -1,4 +1,5 @@
 #include "MacroManager.hpp"
+#include "ToggleSetting.hpp"
 
 #include <Geode/binding/GJBaseGameLayer.hpp>
 #include <Geode/binding/PlayerObject.hpp>
@@ -69,16 +70,21 @@ int main() {
     CHECK(layer.inputs.size() == 2);
     CHECK(!layer.inputs[1].down && layer.inputs[1].button == 1 && layer.inputs[1].player1);
 
-    // Turning Ship OFF must release a held macro input immediately, then the
-    // next OFF-mode click uses timing assist even though playback was started.
+    // Ship's macro-only setting auto-starts playback even with the global arm
+    // switch OFF. Turning Ship OFF must release a held input immediately, then
+    // the next click uses timing assist despite playback having been started.
     configure(false, true);
+    CHECK(!geode::Mod::get()->getSettingValue<bool>("pattern-playback"));
     player1.m_isShip = true;
     layer.inputs.clear();
     CHECK(manager.loadMacro(sampleMacro(), "assist-after-macro-only", &layer));
     manager.tick(&layer, 0.0, 0.0);
     manager.tick(&layer, 1.001, 0.0); // macro-only playback pressed at 1.00s
     CHECK(layer.inputs.size() == 1 && layer.inputs[0].down);
-    geode::Mod::get()->setSettingValue("exclude-mode-ship", false);
+    auto [shipMacroOnly, saveResult] =
+        toggleAndSaveBoolSetting(*geode::Mod::get(), "exclude-mode-ship");
+    CHECK(!shipMacroOnly);
+    CHECK(!saveResult.isErr());
     manager.refreshSettings(&layer);
     CHECK(layer.inputs.size() == 2 && !layer.inputs[1].down);
     CHECK(manager.onButton(true, 1, true, 1.05, 0.0, &layer));

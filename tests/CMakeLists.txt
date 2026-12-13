@@ -18,5 +18,9 @@ add_executable(
 target_include_directories(manager-routing-tests PRIVATE fakes ../src)
 
 enable_testing()
+add_executable(toggle-setting-tests toggle_setting_tests.cpp)
+target_include_directories(toggle-setting-tests PRIVATE fakes ../src)
+
 add_test(NAME matcher-tests COMMAND matcher-tests)
 add_test(NAME manager-routing-tests COMMAND manager-routing-tests)
+add_test(NAME toggle-setting-tests COMMAND toggle-setting-tests)

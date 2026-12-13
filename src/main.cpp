@@ -10,6 +10,7 @@
 
 #include "Macro.hpp"
 #include "MacroManager.hpp"
+#include "ToggleSetting.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -53,26 +54,48 @@ std::string sourceFilename(const std::string& source) {
     return std::filesystem::path(source).filename().string();
 }
 
-// Write the toggler's selected state to Geode, synchronously flush the
-// settings file, then apply the change to playback immediately. This avoids a
-// stale callback value and avoids waiting for the next game-exit save.
-void persistToggleSetting(CCMenuItemToggler* toggle, const char* key) {
+// The CCMenuItemToggler callback runs before the widget flips its visual
+// state. Toggle the authoritative setting, flush it, and verify the bytes that
+// Geode will read on the next load. Do not synchronize the widget here: its
+// own activation flips it after this callback returns.
+void persistToggleSetting(const char* key) {
     auto* mod = Mod::get();
-    const bool requestedValue = toggle
-        ? toggle->isToggled()
-        : !mod->getSettingValue<bool>(key);
-    mod->setSettingValue<bool>(key, requestedValue);
+    auto [storedValue, saveResult] = macroassist::toggleAndSaveBoolSetting(*mod, key);
 
-    auto saveResult = mod->saveData();
+    std::string verificationError;
     if (saveResult.isErr()) {
-        const auto error = saveResult.unwrapErr();
-        geode::log::error("Could not persist Macro Assist setting '{}': {}", key, error);
-        showAlert("Settings could not be saved", error);
+        verificationError = fmt::format("Geode save returned an error: {}", saveResult.unwrapErr());
     }
 
-    const bool storedValue = mod->getSettingValue<bool>(key);
-    if (toggle && toggle->isToggled() != storedValue) toggle->toggle(storedValue);
-    geode::log::info("Macro Assist setting '{}' saved as {}", key, storedValue ? "ON" : "OFF");
+    // In Geode 5.11.2, Mod::saveData logs file-write errors but may still
+    // return Ok. Read back settings.json so a silent disk failure is visible.
+    auto fileResult = geode::utils::file::readJson(mod->getSaveDir() / "settings.json");
+    if (fileResult.isErr()) {
+        verificationError = fmt::format("Could not verify settings.json: {}", fileResult.unwrapErr());
+    } else {
+        auto settingsJson = std::move(fileResult).unwrap();
+        auto valueResult = settingsJson.get(key);
+        if (valueResult.isErr()) {
+            verificationError = fmt::format("settings.json does not contain '{}': {}", key, valueResult.unwrapErr());
+        } else {
+            auto savedValue = valueResult.unwrap().asBool();
+            if (savedValue.isErr()) {
+                verificationError = fmt::format("Setting '{}' in settings.json is not a boolean", key);
+            } else if (savedValue.unwrap() != storedValue) {
+                verificationError = fmt::format("settings.json still contains the old value for '{}'", key);
+            }
+        }
+    }
+
+    if (!verificationError.empty()) {
+        geode::log::error("Could not verify Macro Assist setting '{}': {}", key, verificationError);
+        showAlert("Settings could not be verified", verificationError);
+    } else {
+        geode::log::info("Macro Assist setting '{}' changed to {} and verified in settings.json", key, storedValue ? "ON" : "OFF");
+    }
+
+    // Apply the new state immediately, even if the settings directory is not
+    // writable. Persistence failure must not leave autonomous input running.
     macroassist::MacroManager::get().refreshSettings(PlayLayer::get());
 }
 
@@ -213,7 +236,7 @@ protected:
         const int index = toggle->getTag();
         if (index < 0 || index >= static_cast<int>(macroassist::GAME_MODE_OPTIONS.size())) return;
         const auto& option = macroassist::GAME_MODE_OPTIONS[static_cast<size_t>(index)];
-        persistToggleSetting(toggle, option.macroOnlySetting);
+        persistToggleSetting(option.macroOnlySetting);
     }
 
 public:
@@ -486,16 +509,16 @@ protected:
         m_buttonMenu->addChildAtPosition(item, Anchor::Center, position);
     }
 
-    void onToggleEnabled(CCObject* sender) {
-        persistToggleSetting(static_cast<CCMenuItemToggler*>(sender), "enabled");
+    void onToggleEnabled(CCObject*) {
+        persistToggleSetting("enabled");
     }
 
-    void onTogglePlayback(CCObject* sender) {
-        persistToggleSetting(static_cast<CCMenuItemToggler*>(sender), "pattern-playback");
+    void onTogglePlayback(CCObject*) {
+        persistToggleSetting("pattern-playback");
     }
 
-    void onToggleStartOffset(CCObject* sender) {
-        persistToggleSetting(static_cast<CCMenuItemToggler*>(sender), "start-position-offset");
+    void onToggleStartOffset(CCObject*) {
+        persistToggleSetting("start-position-offset");
     }
 
     void onOpenModeExclusions(CCObject*) {

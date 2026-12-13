@@ -8,6 +8,11 @@ namespace geode {
 
 class Mod {
 public:
+    struct SaveResult {
+        bool isErr() const { return false; }
+        std::string unwrapErr() const { return {}; }
+    };
+
     static Mod* get() {
         static Mod mod;
         return &mod;
@@ -37,14 +42,34 @@ public:
         }
     }
 
+    SaveResult saveData() {
+        m_savedBools = m_bools;
+        m_savedFloats = m_floats;
+        ++m_saveCount;
+        return {};
+    }
+
+    bool getSavedBool(const char* key) const {
+        auto it = m_savedBools.find(key);
+        return it != m_savedBools.end() && it->second;
+    }
+
+    int saveCount() const { return m_saveCount; }
+
     void clearTestSettings() {
         m_bools.clear();
         m_floats.clear();
+        m_savedBools.clear();
+        m_savedFloats.clear();
+        m_saveCount = 0;
     }
 
 private:
     std::unordered_map<std::string, bool> m_bools;
     std::unordered_map<std::string, float> m_floats;
+    std::unordered_map<std::string, bool> m_savedBools;
+    std::unordered_map<std::string, float> m_savedFloats;
+    int m_saveCount = 0;
 };
 
 } // namespace geode
