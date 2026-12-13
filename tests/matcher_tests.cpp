@@ -47,7 +47,9 @@ int main() {
     CHECK(std::abs(estimateMacroOffsetForPercent(longMacro, 1.0) - 1.0) < 1e-9);
     CHECK(std::abs(estimateMacroOffsetForPercent(longMacro, 150.0) - 100.0) < 1e-9);
 
-    // Early and late user clicks within the tolerance match the closest event.
+    // OFF-mode timing assist accepts an exact one-second-early click at the
+    // configured default tolerance, then matches other early/late input too.
+    CHECK(matcher.findPress(0.00, 1, false, 1.00) == 0);
     CHECK(matcher.findPress(0.50, 1, false, 0.50) == 0);
     CHECK(matcher.findPress(1.25, 1, false, 0.25) == 0);
     // Events before the detected start position are not eligible matches.

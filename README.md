@@ -7,9 +7,9 @@ A Geode mod for Geometry Dash 2.2081 that loads common replay formats and assist
 Open the level pause menu and press **Macro Assist** to open its popup.
 
 - **Macro Assist** is the master on/off switch.
-- **Timing assist** keeps the player in control. A press within the configured tolerance of an unconsumed macro press is replaced by the recorded press and hold duration; unmatched inputs pass through unchanged. Turning on a per-mode macro-only switch overrides timing assist for that mode.
-- **Arm playback globally** starts the macro timeline from your first gameplay press. The recorded press/release stream is injected only in modes selected as macro-only; other modes remain player-controlled. A selected mode also starts playback automatically when entered, even if this switch is off. Playback runs once per attempt.
-- **Exclude Gamemodes** opens switches for Cube, Ship, Ball, UFO, Wave, Robot, Spider, and Swing. When a switch is ON, the selected form is macro-only: physical input is swallowed and the macro plays until that player leaves the mode. When OFF, the player controls that form and macro events for it are skipped. Ship is ON by default; Wave is OFF by default to keep its rapid taps under manual control.
+- **Timing assist** is the default behavior: a press within the configured tolerance of an unconsumed macro press is swallowed, then the saved press and release are replayed at the macro's timing. Unmatched presses pass through.
+- **Arm playback globally** starts the full macro timeline from the first gameplay press. OFF modes still use timing assist; selected macro-only modes ignore physical input and receive playback. A macro-only mode also starts playback automatically when entered, even if this switch is off. Playback runs once per attempt.
+- **Exclude Gamemodes** opens switches for Cube, Ship, Ball, UFO, Wave, Robot, Spider, and Swing. ON means macro-only: physical input is ignored and the macro controls that mode. OFF means the main timing-assist logic above—not raw passthrough—so a matching click is suppressed and its saved macro click is replayed. Ship is ON by default; Wave is OFF by default and uses timing assist.
 - Macro button and player channels are preserved, including dual-player events and button IDs supported by the imported format.
 
 ## Macros folder
@@ -41,8 +41,8 @@ There are many incompatible and sometimes undocumented macro formats, so “all 
 
 - **Enabled**: master switch. When off, user inputs pass through and active pattern playback is stopped safely.
 - **Match tolerance (seconds)**: symmetric early/late timing window in timing-assist mode, 0.05–2.00 seconds; default 1.00 second.
-- **Arm playback globally**: arm the timeline from your first gameplay press; per-mode macro-only switches also start playback automatically when entered.
-- **Exclude [gamemode]**: ON means that form is macro-only (user input is blocked and the macro is played). Ship defaults ON; Wave and the other forms default OFF for manual control.
+- **Arm playback globally**: start the timeline from your first gameplay press without disabling timing assist in OFF modes; per-mode macro-only switches also auto-start playback.
+- **Exclude [gamemode]**: ON means macro-only playback with physical input blocked. OFF means timing assist: matched inputs are swallowed and replayed at macro timing; unmatched inputs pass through. Ship defaults ON; Wave and the other forms default OFF for timing assist.
 - **Experimental start-position offset**: opt-in percentage-based timeline estimate; off by default.
 
 ## Build and CI

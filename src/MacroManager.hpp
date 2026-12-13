@@ -11,7 +11,7 @@ namespace macroassist {
 
 // Owns the loaded macro and supports timing assist or full-pattern playback.
 // A selected macro-only mode blocks physical input and receives the recorded
-// events; other modes pass input through and skip macro events.
+// events; OFF modes keep the timing-assist matcher active.
 class MacroManager {
 public:
     static MacroManager& get();
@@ -109,8 +109,8 @@ private:
     bool m_playbackAttempted = false;
     bool m_playbackComplete = false;
     size_t m_playbackIndex = 0;
-    // Logical macro state advances through manual modes too; injected state
-    // tracks only buttons currently held inside the game.
+    // Logical macro state advances through OFF/timing-assist modes too;
+    // injected state tracks only buttons currently held inside the game.
     bool m_playbackDesiredHeld[2][4] = {};
     bool m_playbackHeld[2][4] = {};
 

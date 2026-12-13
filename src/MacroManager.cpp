@@ -270,7 +270,8 @@ void MacroManager::tickPlayback(GJBaseGameLayer* layer, double macroTime) {
 
     while (m_playbackIndex < m_macro.events.size() &&
            m_macro.timeOf(m_macro.events[m_playbackIndex]) <= macroTime + 1e-9) {
-        const auto& event = m_macro.events[m_playbackIndex++];
+        const size_t eventIndex = m_playbackIndex++;
+        const auto& event = m_macro.events[eventIndex];
         if (event.button < 1 || event.button > 3) continue;
 
         const int player = event.player2 ? 1 : 0;
@@ -278,11 +279,12 @@ void MacroManager::tickPlayback(GJBaseGameLayer* layer, double macroTime) {
         if (modeMacroOnly(layer, event.player2)) {
             inject(layer, event.down, event.button, event.player2);
             m_playbackHeld[player][event.button] = event.down;
+            if (event.down) m_matcher.consume(static_cast<int>(eventIndex));
         }
     }
 
     // On mode boundaries, only macro-only modes receive the logical hold
-    // state. Leaving one releases all macro inputs before manual play resumes.
+    // state. OFF modes are left to timing assist and physical input.
     synchronizePlaybackHolds(layer);
 
     if (m_playbackIndex >= m_macro.events.size()) {
@@ -343,8 +345,8 @@ bool MacroManager::onButton(
     ensureTimeline(now, levelPercent);
 
     // Input can arrive between a mode transition and the next physics tick.
-    // Drop any macro-held buttons before forwarding the player's first manual
-    // input in that mode, so a synthetic release cannot cancel their new hold.
+    // Release macro-held buttons before timing-assisting the first input in an
+    // OFF mode, so a synthetic release cannot cancel the player's new hold.
     if (m_playbackStarted) synchronizePlaybackHolds(activeLayer);
 
     if (modeMacroOnly(activeLayer, player2)) {
@@ -365,15 +367,16 @@ bool MacroManager::onButton(
         return m_playbackStarted;
     }
 
-    // Once a full pattern has been armed, non-selected modes are player-driven:
-    // macro events are skipped there and physical input is never intercepted.
-    if (m_playbackStarted || m_playbackAttempted) return false;
+    // In every non-macro-only mode, keep the primary timing-assist behavior:
+    // a nearby physical press is swallowed and replaced with the saved event.
+    // This remains active even if a selected mode has already armed full-pattern
+    // playback; playback skips non-selected modes and the matcher handles them.
 
-    // The legacy full-pattern switch can arm the timeline from a manual mode;
-    // playback will still inject only in modes selected as macro-only.
-    if (fullPlaybackEnabled()) {
-        if (down) beginPlayback(activeLayer, macroTimeAt(now));
-        return false;
+    // The optional global switch may arm the full timeline, but it must not
+    // replace OFF-mode timing assist. The matcher below still decides whether
+    // this physical press is swallowed and replayed at the saved timing.
+    if (fullPlaybackEnabled() && down && !m_playbackAttempted) {
+        beginPlayback(activeLayer, macroTimeAt(now));
     }
 
     if (!down && slot.blockUserRelease) {

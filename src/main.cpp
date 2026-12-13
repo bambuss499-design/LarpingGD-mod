@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
+#include <Geode/loader/Log.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -50,6 +51,20 @@ std::string lowercase(std::string text) {
 std::string sourceFilename(const std::string& source) {
     if (source.empty()) return {};
     return std::filesystem::path(source).filename().string();
+}
+
+// Derive the new state from Geode's stored value, not the toggler's transient
+// callback state. Then immediately re-sync the visual toggle with the value
+// MacroManager will read. Geode queues setting changes for persistence.
+void persistToggleSetting(CCMenuItemToggler* toggle, const char* key) {
+    auto* mod = Mod::get();
+    const bool requestedValue = !mod->getSettingValue<bool>(key);
+    mod->setSettingValue<bool>(key, requestedValue);
+    const bool storedValue = mod->getSettingValue<bool>(key);
+    if (toggle && toggle->isToggled() != storedValue) {
+        toggle->toggle(storedValue);
+    }
+    geode::log::info("Macro Assist setting '{}' is now {}", key, storedValue ? "ON" : "OFF");
 }
 
 std::vector<LibraryEntry> scanMacroLibrary(size_t& skipped, std::string& error) {
@@ -141,7 +156,7 @@ protected:
         this->setTitle("Exclude Gamemodes");
 
         auto help = CCLabelBMFont::create(
-            "ON = the macro controls this mode; player input is ignored.\nOFF = manual controls; macro events are skipped here.",
+            "ON = macro-only; physical input is ignored.\nOFF = timing assist; nearby clicks replay the saved input.",
             "bigFont.fnt"
         );
         if (help) {
@@ -174,7 +189,7 @@ protected:
         }
 
         auto defaults = CCLabelBMFont::create(
-            "Ship starts macro-only; Wave defaults to manual control.",
+            "Ship starts macro-only; OFF modes use timing assist.",
             "chatFont.fnt"
         );
         if (defaults) {
@@ -189,7 +204,7 @@ protected:
         const int index = toggle->getTag();
         if (index < 0 || index >= static_cast<int>(macroassist::GAME_MODE_OPTIONS.size())) return;
         const auto& option = macroassist::GAME_MODE_OPTIONS[static_cast<size_t>(index)];
-        Mod::get()->setSettingValue<bool>(option.macroOnlySetting, toggle->isToggled());
+        persistToggleSetting(toggle, option.macroOnlySetting);
     }
 
 public:
@@ -384,7 +399,7 @@ protected:
         );
 
         auto help = CCLabelBMFont::create(
-            "Macro-only modes start full playback automatically; others pass input through.",
+            "OFF modes use timing assist; global arm starts the timeline.",
             "chatFont.fnt"
         );
         if (help) {
@@ -463,18 +478,15 @@ protected:
     }
 
     void onToggleEnabled(CCObject* sender) {
-        auto* toggle = static_cast<CCMenuItemToggler*>(sender);
-        Mod::get()->setSettingValue<bool>("enabled", toggle->isToggled());
+        persistToggleSetting(static_cast<CCMenuItemToggler*>(sender), "enabled");
     }
 
     void onTogglePlayback(CCObject* sender) {
-        auto* toggle = static_cast<CCMenuItemToggler*>(sender);
-        Mod::get()->setSettingValue<bool>("pattern-playback", toggle->isToggled());
+        persistToggleSetting(static_cast<CCMenuItemToggler*>(sender), "pattern-playback");
     }
 
     void onToggleStartOffset(CCObject* sender) {
-        auto* toggle = static_cast<CCMenuItemToggler*>(sender);
-        Mod::get()->setSettingValue<bool>("start-position-offset", toggle->isToggled());
+        persistToggleSetting(static_cast<CCMenuItemToggler*>(sender), "start-position-offset");
     }
 
     void onOpenModeExclusions(CCObject*) {

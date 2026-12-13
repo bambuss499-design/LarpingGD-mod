@@ -34,55 +34,55 @@
 			"type": "bool",
 			"default": false,
 			"name": "Arm playback globally",
-			"description": "Arm the full macro timeline on the first gameplay press. Modes enabled in Exclude Gamemodes replay automatically and ignore physical input; other modes pass through. A selected mode also starts playback when entered."
+			"description": "When enabled, the first gameplay press arms full-pattern playback. OFF modes still use timing assist; macro-only modes ignore physical input. A selected mode also starts playback when entered, even when this is off."
 		},
 		"exclude-mode-cube": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: Cube",
-			"description": "When enabled, disable physical player input and play the macro while in Cube mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in Cube mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"exclude-mode-ship": {
 			"type": "bool",
 			"default": true,
 			"name": "Macro-only: Ship",
-			"description": "When enabled, disable physical player input and play the macro while in Ship mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in Ship mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"exclude-mode-ball": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: Ball",
-			"description": "When enabled, disable physical player input and play the macro while in Ball mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in Ball mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"exclude-mode-ufo": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: UFO",
-			"description": "When enabled, disable physical player input and play the macro while in UFO mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in UFO mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"exclude-mode-wave": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: Wave",
-			"description": "When enabled, disable physical player input and play the macro while in Wave mode; skip macro events in other modes. Off by default to keep Wave under manual control."
+			"description": "ON: block physical input and replay the macro in Wave mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through. Wave defaults OFF to use timing assist."
 		},
 		"exclude-mode-robot": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: Robot",
-			"description": "When enabled, disable physical player input and play the macro while in Robot mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in Robot mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"exclude-mode-spider": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: Spider",
-			"description": "When enabled, disable physical player input and play the macro while in Spider mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in Spider mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"exclude-mode-swing": {
 			"type": "bool",
 			"default": false,
 			"name": "Macro-only: Swing",
-			"description": "When enabled, disable physical player input and play the macro while in Swing mode; skip macro events in other modes."
+			"description": "ON: block physical input and replay the macro in Swing mode. OFF: run timing assist; matching clicks are swallowed and replayed at macro timing, unmatched clicks pass through."
 		},
 		"start-position-offset": {
 			"type": "bool",
