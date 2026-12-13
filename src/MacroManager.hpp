@@ -39,6 +39,10 @@ public:
 
     void resetAttempt();
 
+    // Apply settings changes immediately, releasing macro-held buttons when a
+    // mode or the master switch is turned off from the pause popup.
+    void refreshSettings(GJBaseGameLayer* layer);
+
     // Re-entry guard: injected input is forwarded by the hook without being
     // interpreted as fresh user input.
     bool injecting() const { return m_injecting; }

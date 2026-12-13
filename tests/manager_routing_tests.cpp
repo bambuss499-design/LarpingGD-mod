@@ -37,6 +37,8 @@ Macro sampleMacro() {
     macro.events = {
         MacroEvent{240, true, false, 1},  // press at 1.00s
         MacroEvent{264, false, false, 1}, // release at 1.10s
+        MacroEvent{480, true, false, 1},  // next press at 2.00s
+        MacroEvent{504, false, false, 1}, // release at 2.10s
     };
     return macro;
 }
@@ -67,20 +69,22 @@ int main() {
     CHECK(layer.inputs.size() == 2);
     CHECK(!layer.inputs[1].down && layer.inputs[1].button == 1 && layer.inputs[1].player1);
 
-    // An OFF mode must still use timing assist after an ON mode has already
-    // started full-pattern playback. This caught the old playbackAttempted
-    // early-return that incorrectly made every later OFF mode raw passthrough.
+    // Turning Ship OFF must release a held macro input immediately, then the
+    // next OFF-mode click uses timing assist even though playback was started.
     configure(false, true);
     player1.m_isShip = true;
     layer.inputs.clear();
     CHECK(manager.loadMacro(sampleMacro(), "assist-after-macro-only", &layer));
     manager.tick(&layer, 0.0, 0.0);
-    // Simulate toggling Ship OFF while the run is active.
+    manager.tick(&layer, 1.001, 0.0); // macro-only playback pressed at 1.00s
+    CHECK(layer.inputs.size() == 1 && layer.inputs[0].down);
     geode::Mod::get()->setSettingValue("exclude-mode-ship", false);
-    CHECK(manager.onButton(true, 1, true, 0.0, 0.0, &layer));
+    manager.refreshSettings(&layer);
+    CHECK(layer.inputs.size() == 2 && !layer.inputs[1].down);
+    CHECK(manager.onButton(true, 1, true, 1.05, 0.0, &layer));
     CHECK(manager.matchedCount() == 1);
     CHECK(manager.blockedCount() == 1);
-    CHECK(layer.inputs.empty());
+    CHECK(layer.inputs.size() == 2);
 
     // The global arm switch starts the pattern timeline, but OFF-mode timing
     // substitution still suppresses and replays a matching click.

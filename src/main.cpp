@@ -53,18 +53,27 @@ std::string sourceFilename(const std::string& source) {
     return std::filesystem::path(source).filename().string();
 }
 
-// Derive the new state from Geode's stored value, not the toggler's transient
-// callback state. Then immediately re-sync the visual toggle with the value
-// MacroManager will read. Geode queues setting changes for persistence.
+// Write the toggler's selected state to Geode, synchronously flush the
+// settings file, then apply the change to playback immediately. This avoids a
+// stale callback value and avoids waiting for the next game-exit save.
 void persistToggleSetting(CCMenuItemToggler* toggle, const char* key) {
     auto* mod = Mod::get();
-    const bool requestedValue = !mod->getSettingValue<bool>(key);
+    const bool requestedValue = toggle
+        ? toggle->isToggled()
+        : !mod->getSettingValue<bool>(key);
     mod->setSettingValue<bool>(key, requestedValue);
-    const bool storedValue = mod->getSettingValue<bool>(key);
-    if (toggle && toggle->isToggled() != storedValue) {
-        toggle->toggle(storedValue);
+
+    auto saveResult = mod->saveData();
+    if (saveResult.isErr()) {
+        const auto error = saveResult.unwrapErr();
+        geode::log::error("Could not persist Macro Assist setting '{}': {}", key, error);
+        showAlert("Settings could not be saved", error);
     }
-    geode::log::info("Macro Assist setting '{}' is now {}", key, storedValue ? "ON" : "OFF");
+
+    const bool storedValue = mod->getSettingValue<bool>(key);
+    if (toggle && toggle->isToggled() != storedValue) toggle->toggle(storedValue);
+    geode::log::info("Macro Assist setting '{}' saved as {}", key, storedValue ? "ON" : "OFF");
+    macroassist::MacroManager::get().refreshSettings(PlayLayer::get());
 }
 
 std::vector<LibraryEntry> scanMacroLibrary(size_t& skipped, std::string& error) {

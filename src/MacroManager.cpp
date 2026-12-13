@@ -514,6 +514,38 @@ void MacroManager::tick(GJBaseGameLayer* layer, double now, double levelPercent)
     }
 }
 
+void MacroManager::refreshSettings(GJBaseGameLayer* layer) {
+    if (!layer) return;
+
+    if (!enabled()) {
+        cancelPlayback(layer);
+        releaseActiveInputs(layer);
+        m_pending.clear();
+        return;
+    }
+
+    // If a mode just became macro-only, discard any timing-assist substitution
+    // in that mode before synchronizing the macro's current held state.
+    for (int player = 0; player < 2; ++player) {
+        if (!modeMacroOnly(layer, player != 0)) continue;
+        for (int button = 1; button <= 3; ++button) {
+            Slot& slot = m_slots[player][button];
+            if (slot.macroHeld) inject(layer, false, button, player != 0);
+            m_pending.erase(
+                std::remove_if(m_pending.begin(), m_pending.end(), [player, button](const ScheduledEvent& event) {
+                    return event.player2 == (player != 0) && event.button == button;
+                }),
+                m_pending.end()
+            );
+            slot = Slot{};
+        }
+    }
+
+    // If a mode was turned OFF, release its active macro holds immediately,
+    // rather than waiting for the next physics tick after the popup closes.
+    if (m_playbackStarted) synchronizePlaybackHolds(layer);
+}
+
 void MacroManager::resetAttempt() {
     m_matcher.resetAttempt();
     m_pending.clear();
